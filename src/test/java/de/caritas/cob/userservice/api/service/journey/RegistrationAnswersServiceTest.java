@@ -49,7 +49,8 @@ class RegistrationAnswersServiceTest {
                     "questions",
                     Map.of(
                         "q1", Map.of("choices", List.of("o1")),
-                        "q2", Map.of("text", "Nein")))));
+                        "q2", Map.of("text", "Nein")))),
+            RegistrationAnswersService.Resolved.NONE);
     var answers = (List<Map<String, Object>>) body.get("answers");
     assertThat(body).containsEntry("journeyName", "U25");
     assertThat(answers).hasSize(2);
@@ -69,7 +70,41 @@ class RegistrationAnswersServiceTest {
             JOURNEY,
             Map.of(
                 "s1", Map.of("questions", Map.of("q9", Map.of("text", "x"), "q1", Map.of())),
-                "elsewhere", Map.of("questions", Map.of("q1", Map.of("text", "y")))));
+                "elsewhere", Map.of("questions", Map.of("q1", Map.of("text", "y")))),
+            RegistrationAnswersService.Resolved.NONE);
     assertThat((List<Object>) body.get("answers")).isEmpty();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void freezesTheAgeGenderAndProblemsThePlatformBlocksAsked() {
+    var journey =
+        Map.<String, Object>of(
+            "name",
+            "DigiSucht",
+            "phases",
+            Map.of(
+                "departure",
+                List.of(
+                    Map.of(
+                        "id", "a", "kind", "core", "core", "age", "title", Map.of("de", "Alter")),
+                    Map.of("id", "g", "kind", "core", "core", "gender", "title", Map.of("de", "G")),
+                    Map.of("id", "p", "kind", "core", "core", "topics", "title", Map.of("de", "P")),
+                    Map.of("id", "t", "kind", "core", "core", "topic"))));
+    var body =
+        RegistrationAnswersService.frozen(
+            journey,
+            Map.of(),
+            new RegistrationAnswersService.Resolved(
+                "30", "FEMALE", List.of(Map.of("de", "Alkohol"), Map.of("de", "Cannabis"))));
+    var answers = (List<Map<String, Object>>) body.get("answers");
+    assertThat(answers).hasSize(3);
+    assertThat(answers.get(0))
+        .containsEntry("question", Map.of("de", "Alter"))
+        .containsEntry("text", "30");
+    assertThat(answers.get(1))
+        .containsEntry("choices", List.of(Map.of("de", "Weiblich", "en", "Female")));
+    assertThat(answers.get(2))
+        .containsEntry("choices", List.of(Map.of("de", "Alkohol"), Map.of("de", "Cannabis")));
   }
 }

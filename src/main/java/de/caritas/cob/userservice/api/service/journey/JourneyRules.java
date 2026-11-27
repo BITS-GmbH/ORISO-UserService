@@ -150,6 +150,19 @@ public final class JourneyRules {
     return slugs;
   }
 
+  /**
+   * Whether the check-in asks something before the topic (ADR-039). Such a process cannot be picked
+   * by the topic, so it has to be the only one the registration runs.
+   */
+  @SuppressWarnings("unchecked")
+  public static boolean asksTopicLater(Map<String, Object> journey) {
+    if (journey == null || !(journey.get("phases") instanceof Map<?, ?> phases)) {
+      return false;
+    }
+    return phases.get("departure") instanceof List<?> steps
+        && indexOfCore((List<Object>) steps, "topic") > 0;
+  }
+
   /** The topics whose registration runs this journey. */
   public static Set<Long> registrationTopics(Map<String, Object> journey) {
     var topics = new HashSet<Long>();
@@ -229,12 +242,13 @@ public final class JourneyRules {
     }
   }
 
-  /** The topic first, and the postcode before the Beratungsstelle it finds (decision 36). */
+  /**
+   * The postcode before the Beratungsstelle it finds (decision 36). The topic may come later only
+   * in the process that runs every registration, see {@link #asksTopicLater}.
+   */
   private static void checkCheckInOrder(List<Object> steps) {
-    var topic = indexOfCore(steps, "topic");
     var postcode = indexOfCore(steps, "postcode");
     var agency = indexOfCore(steps, "agency");
-    require(topic <= 0, "choosing the topic must come first");
     require(
         postcode < 0 || agency < 0 || postcode < agency, "the postcode comes before the centre");
   }

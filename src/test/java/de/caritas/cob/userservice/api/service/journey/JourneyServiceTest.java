@@ -2,6 +2,7 @@ package de.caritas.cob.userservice.api.service.journey;
 
 import static de.caritas.cob.userservice.api.service.journey.JourneyFixtures.link;
 import static de.caritas.cob.userservice.api.service.journey.JourneyFixtures.mail;
+import static de.caritas.cob.userservice.api.service.journey.JourneyFixtures.phase;
 import static de.caritas.cob.userservice.api.service.journey.JourneyFixtures.step;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -14,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.caritas.cob.userservice.api.model.JourneyRecord;
 import de.caritas.cob.userservice.api.port.out.JourneyRecordRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -178,6 +180,42 @@ class JourneyServiceTest {
     var journey = mail("j9");
     ((Map<String, Object>) journey.get("routes")).remove("links");
     assertThat(service.savePlatformJourney("j9", 0, journey, "admin").journeyId()).isEqualTo("j9");
+  }
+
+  private void storedPlatform(Map<String, Object> body) throws Exception {
+    var other = new JourneyRecord();
+    other.setScope(JourneyRecord.PLATFORM);
+    other.setScopeId(0L);
+    other.setJourneyId((String) body.get("id"));
+    other.setVersion(0L);
+    other.setBody(MAPPER.writeValueAsString(body));
+    when(repository.findByScopeAndScopeIdOrderByJourneyId(anyString(), any()))
+        .thenReturn(List.of(other));
+  }
+
+  private static Map<String, Object> topicLater(Map<String, Object> journey, List<Object> topics) {
+    phase(journey, "departure").add(0, step(journey.get("id") + ":age", "core", "age"));
+    ((Map<String, Object>) journey.get("routes")).put("registration", new ArrayList<>(topics));
+    return journey;
+  }
+
+  @Test
+  void aProcessAskingForTheTopicLaterMustRunEveryRegistration() throws Exception {
+    storedPlatform(mail("j1"));
+    assertThatThrownBy(
+            () -> service.savePlatformJourney("j2", 0, topicLater(mail("j2"), List.of(3)), "admin"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("topic later");
+  }
+
+  @Test
+  void noOtherProcessRegistersBesideOneAskingForTheTopicLater() throws Exception {
+    storedPlatform(topicLater(mail("j1"), List.of(1, 2)));
+    var other = mail("j2");
+    ((Map<String, Object>) other.get("routes")).put("registration", new ArrayList<>(List.of(3)));
+    assertThatThrownBy(() -> service.savePlatformJourney("j2", 0, other, "admin"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("topic later");
   }
 
   @Test

@@ -16,8 +16,11 @@ import de.caritas.cob.userservice.api.port.out.JourneyRecordRepository;
 import de.caritas.cob.userservice.api.port.out.RegistrationAnswersRepository;
 import de.caritas.cob.userservice.api.port.out.SessionRepository;
 import de.caritas.cob.userservice.api.service.CaseHandoverService;
+import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,26 @@ import org.springframework.stereotype.Service;
 public class RegistrationAnswersService {
 
   static final String OTHER_OPTION = "__other";
+
+  /** The fixed choices of the gender block, in the words the person read. */
+  static final Map<String, Map<String, String>> GENDERS =
+      Map.of(
+          "MALE", Map.of("de", "Männlich", "en", "Male"),
+          "FEMALE", Map.of("de", "Weiblich", "en", "Female"),
+          "DIVERS", Map.of("de", "Divers", "en", "Diverse"),
+          "NOT_PROVIDED", Map.of("de", "Keine Angabe", "en", "Not specified"));
+
+  /**
+   * What the platform blocks of a process asked (age, gender, the problems ticked), taken from the
+   * registration as the session stores it.
+   */
+  public record PlatformAnswers(String age, String gender, Collection<Long> topicIds) {}
+
+  record Resolved(String age, String gender, List<Map<String, String>> topics) {
+
+    static final Resolved NONE = new Resolved(null, null, List.of());
+  }
+
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final TypeReference<LinkedHashMap<String, Object>> AS_MAP =
       new TypeReference<>() {};
@@ -49,21 +72,31 @@ public class RegistrationAnswersService {
   private final @NonNull ConsultantAgencyRepository consultantAgencies;
   private final @NonNull CaseHandoverService caseHandovers;
   private final @NonNull AuthenticatedUser caller;
+  private final @NonNull TopicService topics;
 
   /**
    * Stores the answers given in the registration of {@code sessionId}. Never fails the
    * registration: answers that cannot be matched to the journey are left out and logged.
    */
   public void keep(
-      Long sessionId, String userId, String journeyId, Map<String, Object> processAnswers) {
-    if (sessionId == null || journeyId == null || processAnswers == null) {
+      Long sessionId,
+      String userId,
+      String journeyId,
+      Map<String, Object> processAnswers,
+      PlatformAnswers platform) {
+    if (sessionId == null || journeyId == null) {
       return;
     }
     try {
       journeys
           .findById(new JourneyRecord.Key(PLATFORM, PLATFORM_SCOPE_ID, journeyId))
           .map(JourneyService::bodyOf)
-          .map(journey -> frozen(journey, processAnswers))
+          .map(
+              journey ->
+                  frozen(
+                      journey,
+                      processAnswers == null ? Map.of() : processAnswers,
+                      resolved(platform)))
           .filter(body -> !((List<?>) body.get("answers")).isEmpty())
           .ifPresent(
               body ->
@@ -73,6 +106,30 @@ public class RegistrationAnswersService {
     } catch (RuntimeException unexpected) {
       log.warn("Registration answers of session {} not kept", sessionId, unexpected);
     }
+  }
+
+  /** Topic names as the public topic service gives them, kept under German like their source. */
+  private Resolved resolved(PlatformAnswers platform) {
+    if (platform == null) {
+      return Resolved.NONE;
+    }
+    var ids = platform.topicIds() == null ? List.<Long>of() : List.copyOf(platform.topicIds());
+    List<Map<String, String>> names = List.of();
+    if (!ids.isEmpty()) {
+      try {
+        var byId = new HashMap<Long, String>();
+        topics.getAllActiveTopics().forEach(topic -> byId.put(topic.getId(), topic.getName()));
+        names =
+            ids.stream()
+                .map(id -> byId.getOrDefault(id, "#" + id))
+                .map(name -> Map.of("de", name.trim()))
+                .toList();
+      } catch (RuntimeException unavailable) {
+        log.warn("Topic names for registration answers unavailable", unavailable);
+        names = ids.stream().map(id -> Map.of("de", "#" + id)).toList();
+      }
+    }
+    return new Resolved(platform.age(), platform.gender(), names);
   }
 
   /** The answers of a conversation, for a counsellor who may see it. */
@@ -102,11 +159,13 @@ public class RegistrationAnswersService {
   }
 
   @SuppressWarnings("unchecked")
-  static Map<String, Object> frozen(Map<String, Object> journey, Map<String, Object> given) {
+  static Map<String, Object> frozen(
+      Map<String, Object> journey, Map<String, Object> given, Resolved platform) {
     var result = new ArrayList<Map<String, Object>>();
     var phases = (Map<String, Object>) journey.getOrDefault("phases", Map.of());
     for (var stepEntry : (List<Object>) phases.getOrDefault("departure", List.of())) {
       var step = (Map<String, Object>) stepEntry;
+      platformAnswerOf(step, platform).ifPresent(result::add);
       if (!(given.get(step.get("id")) instanceof Map<?, ?> stepAnswers)
           || !(stepAnswers.get("questions") instanceof Map<?, ?> byQuestion)) {
         continue;
@@ -122,6 +181,32 @@ public class RegistrationAnswersService {
     body.put("journeyName", journey.getOrDefault("name", ""));
     body.put("answers", result);
     return body;
+  }
+
+  private static Optional<Map<String, Object>> platformAnswerOf(
+      Map<String, Object> step, Resolved platform) {
+    var core = step.get("core");
+    List<Object> chosen = new ArrayList<>();
+    String text = null;
+    if ("age".equals(core) && platform.age() != null && !platform.age().isBlank()) {
+      text = platform.age();
+    } else if ("gender".equals(core) && GENDERS.containsKey(platform.gender())) {
+      chosen.add(GENDERS.get(platform.gender()));
+    } else if ("topics".equals(core) && platform.topics() != null) {
+      chosen.addAll(platform.topics());
+    }
+    if (chosen.isEmpty() && text == null) {
+      return Optional.empty();
+    }
+    var frozen = new LinkedHashMap<String, Object>();
+    frozen.put("questionId", step.get("id"));
+    frozen.put("version", 1);
+    frozen.put("question", step.get("title"));
+    frozen.put("choices", chosen);
+    if (text != null) {
+      frozen.put("text", text);
+    }
+    return Optional.of(frozen);
   }
 
   @SuppressWarnings("unchecked")

@@ -51,12 +51,20 @@ public class PublicJourneyService {
   public record PublicJourney(
       String journeyId, Map<String, Object> journey, Map<String, Object> link) {}
 
-  /** The journey whose registration runs for this topic, as the given centre's Träger sees it. */
-  public Optional<PublicJourney> forRegistration(long topicId, Long agencyId) {
+  /**
+   * The journey whose registration runs for this topic, as the given centre's Träger sees it.
+   * Without a topic: the process that asks for the topic later, which then runs every registration.
+   */
+  public Optional<PublicJourney> forRegistration(Long topicId, Long agencyId) {
     var owners = owners(agencyId);
     return platformJourneys().stream()
         .filter(entry -> REGISTRATION_TYPE.equals(entry.row().getConversationType()))
-        .filter(entry -> JourneyView.registersTopic(entry.body(), topicId))
+        .filter(
+            entry ->
+                topicId == null
+                    ? JourneyRules.asksTopicLater(entry.body())
+                        && !JourneyRules.registrationTopics(entry.body()).isEmpty()
+                    : JourneyView.registersTopic(entry.body(), topicId))
         .findFirst()
         .map(entry -> view(entry, owners, null));
   }

@@ -47,11 +47,12 @@ class JourneyRulesTest {
   }
 
   @Test
-  void refusesAStepBeforeTheTopic() {
+  void acceptsAStepBeforeTheTopicAndSaysTheTopicComesLater() {
     var journey = mail("j1");
-    phase(journey, "departure").add(0, step("age", "addon", null));
-    assertThatThrownBy(() -> JourneyRules.checkJourney("j1", journey))
-        .hasMessageContaining("topic");
+    assertThat(JourneyRules.asksTopicLater(journey)).isFalse();
+    phase(journey, "departure").add(0, step("age", "core", "age"));
+    assertThatCode(() -> JourneyRules.checkJourney("j1", journey)).doesNotThrowAnyException();
+    assertThat(JourneyRules.asksTopicLater(journey)).isTrue();
   }
 
   @Test

@@ -354,7 +354,9 @@ public class CreateUserFacade {
             sessionId,
             user.getUserId(),
             userDTO.getProcessJourneyId(),
-            userDTO.getProcessAnswers());
+            userDTO.getProcessAnswers(),
+            new RegistrationAnswersService.PlatformAnswers(
+                userDTO.getAge(), userDTO.getUserGender(), userDTO.getTopicIds()));
       }
 
       // The registration event contract requires a session id; a group join opens none. A guest
