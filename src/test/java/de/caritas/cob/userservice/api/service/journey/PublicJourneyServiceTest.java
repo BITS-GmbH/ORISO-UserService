@@ -137,12 +137,14 @@ class PublicJourneyServiceTest {
     var withLink = link("l1", "Kampagne Schulden");
     withLink.put("slug", "schulden");
     withLink.put("agencyName", "Schuldnerberatung Mitte");
+    withLink.put("agencyId", 4);
     platform(mail("j1"), mail("j2", withLink));
     var found = service.forLink("schulden", null).orElseThrow();
     assertThat(found.journeyId()).isEqualTo("j2");
     assertThat(found.link())
         .containsEntry("slug", "schulden")
         .containsEntry("agencyName", "Schuldnerberatung Mitte")
+        .containsEntry("agencyId", 4L)
         .doesNotContainKey("name");
     assertThat(service.forLink("anders", null)).isEmpty();
     assertThat(service.forLink("../etc", null)).isEmpty();

@@ -141,9 +141,16 @@ public class PublicJourneyService {
   /** The link as the person needs it: where it leads; not the editors' name for it. */
   private static Map<String, Object> publicLink(Map<String, Object> link) {
     var topics = link.get("topicIds") instanceof List<?> ids ? ids : List.of();
-    return link.get("agencyName") instanceof String agency
-        ? Map.of("slug", link.get("slug"), "topicIds", topics, "agencyName", agency)
-        : Map.of("slug", link.get("slug"), "topicIds", topics);
+    var view = new java.util.LinkedHashMap<String, Object>();
+    view.put("slug", link.get("slug"));
+    view.put("topicIds", topics);
+    if (link.get("agencyName") instanceof String agency) {
+      view.put("agencyName", agency);
+    }
+    if (link.get("agencyId") instanceof Number agencyId) {
+      view.put("agencyId", agencyId.longValue());
+    }
+    return view;
   }
 
   private record Owners(Long tenantId, Long agencyId) {}
