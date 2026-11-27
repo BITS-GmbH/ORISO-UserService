@@ -20,7 +20,6 @@ import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +41,9 @@ import org.springframework.stereotype.Service;
 public class RegistrationAnswersService {
 
   static final String OTHER_OPTION = "__other";
+
+  /** The languages the public topic service names topics in. */
+  private static final List<String> TOPIC_LANGUAGES = List.of("de", "en");
 
   /** The fixed choices of the gender block, in the words the person read. */
   static final Map<String, Map<String, String>> GENDERS =
@@ -108,28 +110,40 @@ public class RegistrationAnswersService {
     }
   }
 
-  /** Topic names as the public topic service gives them, kept under German like their source. */
+  /** Topic names in every language the public topic service gives them in. */
   private Resolved resolved(PlatformAnswers platform) {
     if (platform == null) {
       return Resolved.NONE;
     }
     var ids = platform.topicIds() == null ? List.<Long>of() : List.copyOf(platform.topicIds());
-    List<Map<String, String>> names = List.of();
+    var names = new LinkedHashMap<Long, Map<String, String>>();
+    ids.forEach(id -> names.put(id, new LinkedHashMap<>()));
     if (!ids.isEmpty()) {
-      try {
-        var byId = new HashMap<Long, String>();
-        topics.getAllActiveTopics().forEach(topic -> byId.put(topic.getId(), topic.getName()));
-        names =
-            ids.stream()
-                .map(id -> byId.getOrDefault(id, "#" + id))
-                .map(name -> Map.of("de", name.trim()))
-                .toList();
-      } catch (RuntimeException unavailable) {
-        log.warn("Topic names for registration answers unavailable", unavailable);
-        names = ids.stream().map(id -> Map.of("de", "#" + id)).toList();
+      for (var language : TOPIC_LANGUAGES) {
+        try {
+          topics
+              .getActiveTopicsIn(language)
+              .forEach(
+                  topic -> {
+                    var name = names.get(topic.getId());
+                    if (name != null && topic.getName() != null) {
+                      name.put(language, topic.getName().trim());
+                    }
+                  });
+        } catch (RuntimeException unavailable) {
+          log.warn("Topic names in {} for registration answers unavailable", language, unavailable);
+        }
       }
     }
-    return new Resolved(platform.age(), platform.gender(), names);
+    var labelled =
+        names.entrySet().stream()
+            .map(
+                entry ->
+                    entry.getValue().isEmpty()
+                        ? Map.of("de", "#" + entry.getKey())
+                        : Map.copyOf(entry.getValue()))
+            .toList();
+    return new Resolved(platform.age(), platform.gender(), labelled);
   }
 
   /** The answers of a conversation, for a counsellor who may see it. */
