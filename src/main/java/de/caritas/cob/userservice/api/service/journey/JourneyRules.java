@@ -60,6 +60,7 @@ public final class JourneyRules {
         checkCheckInOrder(steps);
       }
     }
+    PageConditions.check(journey);
     var routes = asMap(journey.get("routes"), "routes");
     var registration = list(routes.get("registration"), "routes.registration");
     require(

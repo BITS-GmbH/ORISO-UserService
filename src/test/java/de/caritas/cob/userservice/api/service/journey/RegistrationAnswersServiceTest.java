@@ -50,7 +50,8 @@ class RegistrationAnswersServiceTest {
                     Map.of(
                         "q1", Map.of("choices", List.of("o1")),
                         "q2", Map.of("text", "Nein")))),
-            RegistrationAnswersService.Resolved.NONE);
+            RegistrationAnswersService.Resolved.NONE,
+            java.util.Set.of());
     var answers = (List<Map<String, Object>>) body.get("answers");
     assertThat(body).containsEntry("journeyName", "U25");
     assertThat(answers).hasSize(2);
@@ -71,7 +72,8 @@ class RegistrationAnswersServiceTest {
             Map.of(
                 "s1", Map.of("questions", Map.of("q9", Map.of("text", "x"), "q1", Map.of())),
                 "elsewhere", Map.of("questions", Map.of("q1", Map.of("text", "y")))),
-            RegistrationAnswersService.Resolved.NONE);
+            RegistrationAnswersService.Resolved.NONE,
+            java.util.Set.of());
     assertThat((List<Object>) body.get("answers")).isEmpty();
   }
 
@@ -96,7 +98,8 @@ class RegistrationAnswersServiceTest {
             journey,
             Map.of(),
             new RegistrationAnswersService.Resolved(
-                "30", "FEMALE", List.of(Map.of("de", "Alkohol"), Map.of("de", "Cannabis"))));
+                "30", "FEMALE", List.of(Map.of("de", "Alkohol"), Map.of("de", "Cannabis"))),
+            java.util.Set.of());
     var answers = (List<Map<String, Object>>) body.get("answers");
     assertThat(answers).hasSize(3);
     assertThat(answers.get(0))

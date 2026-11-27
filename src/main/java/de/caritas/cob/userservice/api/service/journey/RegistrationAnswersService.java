@@ -57,7 +57,8 @@ public class RegistrationAnswersService {
    * What the platform blocks of a process asked (age, gender, the problems ticked), taken from the
    * registration as the session stores it.
    */
-  public record PlatformAnswers(String age, String gender, Collection<Long> topicIds) {}
+  public record PlatformAnswers(
+      String age, String gender, Long mainTopicId, Collection<Long> topicIds) {}
 
   record Resolved(String age, String gender, List<Map<String, String>> topics) {
 
@@ -94,11 +95,17 @@ public class RegistrationAnswersService {
           .findById(new JourneyRecord.Key(PLATFORM, PLATFORM_SCOPE_ID, journeyId))
           .map(JourneyService::bodyOf)
           .map(
-              journey ->
-                  frozen(
-                      journey,
-                      processAnswers == null ? Map.of() : processAnswers,
-                      resolved(platform)))
+              journey -> {
+                var given = processAnswers == null ? Map.<String, Object>of() : processAnswers;
+                var hidden =
+                    PageConditions.hiddenStepIds(
+                        journey,
+                        new PageConditions.Given(
+                            platform == null ? null : platform.mainTopicId(),
+                            platform == null ? null : platform.topicIds(),
+                            given));
+                return frozen(journey, given, resolved(platform), hidden);
+              })
           .filter(body -> !((List<?>) body.get("answers")).isEmpty())
           .ifPresent(
               body ->
@@ -174,11 +181,17 @@ public class RegistrationAnswersService {
 
   @SuppressWarnings("unchecked")
   static Map<String, Object> frozen(
-      Map<String, Object> journey, Map<String, Object> given, Resolved platform) {
+      Map<String, Object> journey,
+      Map<String, Object> given,
+      Resolved platform,
+      java.util.Set<String> hidden) {
     var result = new ArrayList<Map<String, Object>>();
     var phases = (Map<String, Object>) journey.getOrDefault("phases", Map.of());
     for (var stepEntry : (List<Object>) phases.getOrDefault("departure", List.of())) {
       var step = (Map<String, Object>) stepEntry;
+      if (hidden.contains(step.get("id"))) {
+        continue;
+      }
       platformAnswerOf(step, platform).ifPresent(result::add);
       if (!(given.get(step.get("id")) instanceof Map<?, ?> stepAnswers)
           || !(stepAnswers.get("questions") instanceof Map<?, ?> byQuestion)) {
