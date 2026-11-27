@@ -41,6 +41,7 @@ import de.caritas.cob.userservice.api.service.AskerIdentityPolicy;
 import de.caritas.cob.userservice.api.service.ChatRecoveryEnrollmentPolicyService;
 import de.caritas.cob.userservice.api.service.ChatRecoveryEnrollmentPolicyService.RecoveryPolicySnapshot;
 import de.caritas.cob.userservice.api.service.SessionDataService;
+import de.caritas.cob.userservice.api.service.journey.RegistrationAnswersService;
 import de.caritas.cob.userservice.api.service.agency.AgencyService;
 import de.caritas.cob.userservice.api.service.agencyinvitelink.InviteLinkKind;
 import de.caritas.cob.userservice.api.service.consultingtype.ApplicationSettingsService;
@@ -105,6 +106,7 @@ public class CreateUserFacade {
   private final @NonNull GroupInviteRegistration groupInviteRegistration;
   private final @NonNull AskerEmailCollectionPolicy emailCollectionPolicy;
   private final @NonNull SessionDataService sessionDataService;
+  private final @NonNull RegistrationAnswersService registrationAnswers;
 
   private final @NonNull de.caritas.cob.userservice.api.service.agencyinvitelink
           .TemporaryAccountLinkResolver
@@ -345,6 +347,14 @@ public class CreateUserFacade {
         NewRegistrationResponseDto registration =
             createNewSessionFacade.initializeNewSession(userDTO, user, consultingTypeSettings);
         sessionId = registration.getSessionId();
+      }
+
+      if (sessionId != null && !guest) {
+        registrationAnswers.keep(
+            sessionId,
+            user.getUserId(),
+            userDTO.getProcessJourneyId(),
+            userDTO.getProcessAnswers());
       }
 
       // The registration event contract requires a session id; a group join opens none. A guest

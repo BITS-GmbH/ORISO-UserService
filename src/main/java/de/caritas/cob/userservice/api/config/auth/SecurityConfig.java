@@ -957,6 +957,12 @@ public class SecurityConfig {
                     "/users/calendar/auto-accept",
                     "/service/users/calendar/auto-accept")
                 .hasAuthority(CONSULTANT_DEFAULT)
+                // Registration answers (ADR-039): which counsellor may read them is decided per
+                // session in RegistrationAnswersService.
+                .requestMatchers(
+                    "/users/sessions/{sessionId:[0-9]+}/registration-answers",
+                    "/service/users/sessions/{sessionId:[0-9]+}/registration-answers")
+                .hasAuthority(CONSULTANT_DEFAULT)
                 // 1:1 appointments (ORISO-Frontend#1960): who may do what is decided per session in
                 // SessionAppointmentService.
                 .requestMatchers(

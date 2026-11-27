@@ -182,6 +182,15 @@ public class UserDTO implements UserRegistrationDTO {
   @JsonProperty("registrationRef")
   private String registrationRef;
 
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("processJourneyId")
+  private String processJourneyId;
+
+  /** Answers to the own questions of the registration process, per check-in step (ADR-039). */
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("processAnswers")
+  private java.util.Map<String, Object> processAnswers;
+
   public Integer getUserAge() {
     return StringUtils.isNumeric(age) ? Integer.valueOf(age) : null;
   }
