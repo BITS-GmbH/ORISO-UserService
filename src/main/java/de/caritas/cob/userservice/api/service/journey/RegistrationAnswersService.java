@@ -77,7 +77,8 @@ public class RegistrationAnswersService {
 
   /** The answers of a conversation, for a counsellor who may see it. */
   public Optional<Map<String, Object>> forSession(Long sessionId) {
-    var session = sessions
+    var session =
+        sessions
             .findById(sessionId)
             .orElseThrow(() -> new NotFoundException("Session %s not found", sessionId));
     if (!maySee(session)) {

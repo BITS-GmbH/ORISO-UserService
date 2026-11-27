@@ -187,7 +187,9 @@ class PublicJourneyServiceTest {
   @Test
   void theCheckInPagesReachAdviceSeekers() throws Exception {
     var journey = mail("j1");
-    journey.put("pages", List.of(Map.of("id", "p1", "title", Map.of("de", "Über dich"), "stepIds", List.of())));
+    journey.put(
+        "pages",
+        List.of(Map.of("id", "p1", "title", Map.of("de", "Über dich"), "stepIds", List.of())));
     platform(journey);
     var found = service.forRegistration(1, null).orElseThrow().journey();
     assertThat(found).containsKey("pages");
