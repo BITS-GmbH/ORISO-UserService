@@ -191,6 +191,14 @@ public class UserDTO implements UserRegistrationDTO {
   @JsonProperty("processAnswers")
   private java.util.Map<String, Object> processAnswers;
 
+  /**
+   * The age block of a registration process asks the age in years (ADR-039); it is kept as the
+   * session's age, not as the age code some consulting types store with the session data.
+   */
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("ageInYears")
+  private Boolean ageInYears;
+
   public Integer getUserAge() {
     return StringUtils.isNumeric(age) ? Integer.valueOf(age) : null;
   }
