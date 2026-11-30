@@ -94,4 +94,34 @@ class PageConditionsTest {
             PageConditions.hiddenStepIds(journey, new PageConditions.Given(1L, List.of(), choseIt)))
         .isEmpty();
   }
+
+  private static Map<String, Object> agencyRule(Map<String, Object> when, List<Object> agencies) {
+    return Map.of("id", "r1", "when", when, "agencyIds", agencies);
+  }
+
+  @Test
+  void acceptsAgencyRulesOnWhatIsAskedBeforeTheCentre() {
+    var journey = branching(null);
+    journey.put(
+        "agencyRules", List.of(agencyRule(when("all", answerRule("j1:q", "o1")), List.of(4))));
+    assertThatCode(() -> JourneyRules.checkJourney("j1", journey)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void refusesAgencyRulesWithoutCentresOrReadingLater() {
+    var noCentres = branching(null);
+    noCentres.put(
+        "agencyRules", List.of(agencyRule(when("all", answerRule("j1:q", "o1")), List.of())));
+    assertThatThrownBy(() -> JourneyRules.checkJourney("j1", noCentres))
+        .hasMessageContaining("centres");
+
+    var later = branching(null);
+    var departure = phase(later, "departure");
+    var question = departure.remove(1);
+    departure.add(departure.size() - 1, question);
+    later.put(
+        "agencyRules", List.of(agencyRule(when("all", answerRule("j1:q", "o1")), List.of(4))));
+    assertThatThrownBy(() -> JourneyRules.checkJourney("j1", later))
+        .hasMessageContaining("earlier page");
+  }
 }

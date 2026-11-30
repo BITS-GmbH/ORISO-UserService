@@ -30,6 +30,7 @@ public final class PageConditions {
   /** Refuses a condition that is malformed, sits on a page that must show or looks ahead. */
   @SuppressWarnings("unchecked")
   static void check(Map<String, Object> journey) {
+    checkAgencyRules(journey);
     if (!(journey.get("pages") instanceof List<?> pages)) {
       return;
     }
@@ -56,6 +57,54 @@ public final class PageConditions {
         }
       }
       earlier.addAll(stepIds);
+    }
+  }
+
+  /**
+   * Routing rules narrow the centres by answers: each reads only what is asked before the centre is
+   * chosen, and names the centres it allows.
+   */
+  @SuppressWarnings("unchecked")
+  private static void checkAgencyRules(Map<String, Object> journey) {
+    var value = journey.get("agencyRules");
+    if (value == null) {
+      return;
+    }
+    require(value instanceof List<?>, "agency rules invalid");
+    var coreOf = coresById(journey);
+    var questionsOf = questionsById(journey);
+    var beforeAgency = new HashSet<String>();
+    for (var step : departure(journey)) {
+      if ("agency".equals(step.get("core"))) {
+        break;
+      }
+      if (step.get("id") instanceof String id) {
+        beforeAgency.add(id);
+      }
+    }
+    var ids = new HashSet<String>();
+    for (var entry : (List<Object>) value) {
+      require(entry instanceof Map<?, ?>, "agency rule invalid");
+      var rule = (Map<String, Object>) entry;
+      require(
+          rule.get("id") instanceof String id
+              && JourneyRules.ID.matcher(id).matches()
+              && ids.add(id),
+          "agency rule id invalid");
+      require(
+          rule.get("agencyIds") instanceof List<?> agencies
+              && !agencies.isEmpty()
+              && agencies.stream().allMatch(Number.class::isInstance),
+          "agency rule needs centres");
+      require(rule.get("when") instanceof Map<?, ?>, "agency rule needs a condition");
+      var when = (Map<String, Object>) rule.get("when");
+      require(MATCHES.contains(when.get("match")), "agency rule must match all or any");
+      require(
+          when.get("rules") instanceof List<?> rules && !rules.isEmpty(),
+          "agency rule needs rules");
+      for (var condition : (List<Object>) when.get("rules")) {
+        checkRule(condition, beforeAgency, coreOf, questionsOf);
+      }
     }
   }
 
