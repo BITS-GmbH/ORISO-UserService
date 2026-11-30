@@ -19,7 +19,7 @@ public final class PageConditions {
 
   /** Blocks a hidden page would leave the registration without. */
   private static final Set<String> ALWAYS_SHOWN =
-      Set.of("topic", "postcode", "agency", "username", "consent", "email");
+      Set.of("topic", "postcode", "agency", "agencyList", "username", "consent", "email");
 
   /** What the person gave that the rules read. */
   public record Given(
@@ -75,7 +75,7 @@ public final class PageConditions {
     var questionsOf = questionsById(journey);
     var beforeAgency = new HashSet<String>();
     for (var step : departure(journey)) {
-      if ("agency".equals(step.get("core"))) {
+      if ("agency".equals(step.get("core")) || "agencyList".equals(step.get("core"))) {
         break;
       }
       if (step.get("id") instanceof String id) {
