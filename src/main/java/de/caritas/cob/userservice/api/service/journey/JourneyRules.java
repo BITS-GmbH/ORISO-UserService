@@ -175,7 +175,7 @@ public final class JourneyRules {
   }
 
   /**
-   * Whether the check-in asks something before the topic (ADR-039). Such a process cannot be picked
+   * Whether the check-in asks something before the topic (ADR-040). Such a process cannot be picked
    * by the topic, so it has to be the only one the registration runs.
    */
   @SuppressWarnings("unchecked")

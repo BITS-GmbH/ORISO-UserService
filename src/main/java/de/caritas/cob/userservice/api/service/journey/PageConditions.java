@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * When a page of a registration process is shown (ADR-039): {@code when} holds all or any of its
+ * When a page of a registration process is shown (ADR-040): {@code when} holds all or any of its
  * rules, each reading the main topic, the ticked topics or the answer to a question on an earlier
  * page. The Admin keeps the same rules; the server checks them on save and applies them to the
  * answers it keeps.

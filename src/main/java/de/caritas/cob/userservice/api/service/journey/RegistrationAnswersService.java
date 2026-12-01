@@ -31,7 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * Keeps what a person answered in a registration process (ADR-039) and shows it to the counsellors
+ * Keeps what a person answered in a registration process (ADR-040) and shows it to the counsellors
  * of the conversation. The questions are read from the stored journey, not from the request, and
  * frozen with every language they had: a later edit never changes what was answered.
  */

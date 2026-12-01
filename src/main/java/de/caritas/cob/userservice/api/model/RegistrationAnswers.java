@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * What a person answered when registering through a process (ADR-039): the questions and answers as
+ * What a person answered when registering through a process (ADR-040): the questions and answers as
  * JSON, frozen in every language at that moment, one row per session the registration opened.
  */
 @Entity

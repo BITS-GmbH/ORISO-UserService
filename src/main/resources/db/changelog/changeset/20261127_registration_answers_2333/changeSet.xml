@@ -2,7 +2,7 @@
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.2.xsd">
-  <!-- ADR-039: the answers to a registration process, frozen with their questions in every
+  <!-- ADR-040: the answers to a registration process, frozen with their questions in every
        language. One row per registration; it goes with the session it opened. -->
   <changeSet id="20261127-registration-answers-2333" author="oriso">
     <createTable tableName="registration_answers">

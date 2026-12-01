@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The registration answers of a conversation, for its counsellors (ADR-039). */
+/** The registration answers of a conversation, for its counsellors (ADR-040). */
 @RestController
 @RequiredArgsConstructor
 public class RegistrationAnswersController {
