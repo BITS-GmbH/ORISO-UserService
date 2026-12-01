@@ -47,11 +47,32 @@ class JourneyRulesTest {
   }
 
   @Test
-  void refusesAStepBeforeTheTopic() {
+  void refusesACheckInThatNeverFixesTheCentre() {
     var journey = mail("j1");
-    phase(journey, "departure").add(0, step("age", "addon", null));
+    phase(journey, "departure").removeIf(step -> "agency".equals(((Map<?, ?>) step).get("core")));
+    ((Map<String, Object>) journey.get("routes"))
+        .put("registration", new java.util.ArrayList<>(List.of(1)));
     assertThatThrownBy(() -> JourneyRules.checkJourney("j1", journey))
-        .hasMessageContaining("topic");
+        .hasMessageContaining("Beratungsstelle");
+  }
+
+  @Test
+  void acceptsACheckInWithoutCentreBlockWhenEveryLinkFixesTheCentre() {
+    var withCentre = link("l1", "Flyer");
+    withCentre.put("agencyId", 4);
+    var journey = mail("j1", withCentre);
+    phase(journey, "departure").removeIf(step -> "agency".equals(((Map<?, ?>) step).get("core")));
+    ((Map<String, Object>) journey.get("routes")).put("registration", new java.util.ArrayList<>());
+    assertThatCode(() -> JourneyRules.checkJourney("j1", journey)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void acceptsAStepBeforeTheTopicAndSaysTheTopicComesLater() {
+    var journey = mail("j1");
+    assertThat(JourneyRules.asksTopicLater(journey)).isFalse();
+    phase(journey, "departure").add(0, step("age", "core", "age"));
+    assertThatCode(() -> JourneyRules.checkJourney("j1", journey)).doesNotThrowAnyException();
+    assertThat(JourneyRules.asksTopicLater(journey)).isTrue();
   }
 
   @Test

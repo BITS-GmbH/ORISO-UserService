@@ -182,6 +182,31 @@ public class UserDTO implements UserRegistrationDTO {
   @JsonProperty("registrationRef")
   private String registrationRef;
 
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("processJourneyId")
+  private String processJourneyId;
+
+  /** Answers to the own questions of the registration process, per check-in step (ADR-040). */
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("processAnswers")
+  private java.util.Map<String, Object> processAnswers;
+
+  /**
+   * The age block of a registration process asks the age in years (ADR-040); it is kept as the
+   * session's age, not as the age code some consulting types store with the session data.
+   */
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("ageInYears")
+  private Boolean ageInYears;
+
+  /**
+   * The postcode is the chosen centre's, sent because the registration asked none (ADR-040 decision
+   * 16); it is not where the person lives.
+   */
+  @ApiModelProperty(hidden = true)
+  @JsonProperty("postcodeFromCentre")
+  private Boolean postcodeFromCentre;
+
   public Integer getUserAge() {
     return StringUtils.isNumeric(age) ? Integer.valueOf(age) : null;
   }

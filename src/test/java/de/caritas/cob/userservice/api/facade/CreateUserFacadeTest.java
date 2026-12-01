@@ -150,6 +150,7 @@ public class CreateUserFacadeTest {
             groupInviteRegistration,
             mock(de.caritas.cob.userservice.api.service.AskerEmailCollectionPolicy.class),
             mock(de.caritas.cob.userservice.api.service.SessionDataService.class),
+            mock(de.caritas.cob.userservice.api.service.journey.RegistrationAnswersService.class),
             temporaryAccountLinkResolver,
             temporaryAccountSettings,
             lifecycleEvents,

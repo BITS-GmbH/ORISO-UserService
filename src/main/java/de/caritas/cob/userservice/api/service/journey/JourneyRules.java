@@ -60,6 +60,7 @@ public final class JourneyRules {
         checkCheckInOrder(steps);
       }
     }
+    PageConditions.check(journey);
     var routes = asMap(journey.get("routes"), "routes");
     var registration = list(routes.get("registration"), "routes.registration");
     require(
@@ -80,6 +81,29 @@ public final class JourneyRules {
       require(slug == null || slug instanceof String s && isSlug(s), "link slug invalid");
       require(link.get("name") == null || link.get("name") instanceof String, "link name invalid");
     }
+    checkCentreBeforeConsent(
+        steps(phases.get("departure"), "departure"),
+        registration,
+        list(routes.get("links"), "routes.links"));
+  }
+
+  /**
+   * Topic and centre are known before the consent (ADR-014 decision 5): a check-in that anyone can
+   * reach without a preselected centre holds a block that finds or lists one.
+   */
+  private static void checkCentreBeforeConsent(
+      List<Object> steps, List<Object> registration, List<Object> links) {
+    if (steps.isEmpty()) {
+      return;
+    }
+    var findsCentre = indexOfCore(steps, "agency") >= 0 || indexOfCore(steps, "agencyList") >= 0;
+    var everyEntryFixesCentre =
+        registration.isEmpty()
+            && links.stream()
+                .allMatch(link -> link instanceof Map<?, ?> map && map.get("agencyId") != null);
+    require(
+        findsCentre || everyEntryFixesCentre,
+        "the registration needs a block that finds the Beratungsstelle");
   }
 
   /** Checks the layer of a Träger or Beratungsstelle: only on-board and arrival steps. */
@@ -148,6 +172,19 @@ public final class JourneyRules {
       }
     }
     return slugs;
+  }
+
+  /**
+   * Whether the check-in asks something before the topic (ADR-040). Such a process cannot be picked
+   * by the topic, so it has to be the only one the registration runs.
+   */
+  @SuppressWarnings("unchecked")
+  public static boolean asksTopicLater(Map<String, Object> journey) {
+    if (journey == null || !(journey.get("phases") instanceof Map<?, ?> phases)) {
+      return false;
+    }
+    return phases.get("departure") instanceof List<?> steps
+        && indexOfCore((List<Object>) steps, "topic") > 0;
   }
 
   /** The topics whose registration runs this journey. */
@@ -229,12 +266,13 @@ public final class JourneyRules {
     }
   }
 
-  /** The topic first, and the postcode before the Beratungsstelle it finds (decision 36). */
+  /**
+   * The postcode before the Beratungsstelle it finds (decision 36). The topic may come later only
+   * in the process that runs every registration, see {@link #asksTopicLater}.
+   */
   private static void checkCheckInOrder(List<Object> steps) {
-    var topic = indexOfCore(steps, "topic");
     var postcode = indexOfCore(steps, "postcode");
     var agency = indexOfCore(steps, "agency");
-    require(topic <= 0, "choosing the topic must come first");
     require(
         postcode < 0 || agency < 0 || postcode < agency, "the postcode comes before the centre");
   }

@@ -46,6 +46,7 @@ import de.caritas.cob.userservice.api.service.agencyinvitelink.InviteLinkKind;
 import de.caritas.cob.userservice.api.service.consultingtype.ApplicationSettingsService;
 import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import de.caritas.cob.userservice.api.service.email.WelcomeEmailService;
+import de.caritas.cob.userservice.api.service.journey.RegistrationAnswersService;
 import de.caritas.cob.userservice.api.service.lifecycle.LifecycleEventPublisher;
 import de.caritas.cob.userservice.api.service.provisioning.CompensationResult;
 import de.caritas.cob.userservice.api.service.provisioning.ProvisioningAttempt;
@@ -105,6 +106,7 @@ public class CreateUserFacade {
   private final @NonNull GroupInviteRegistration groupInviteRegistration;
   private final @NonNull AskerEmailCollectionPolicy emailCollectionPolicy;
   private final @NonNull SessionDataService sessionDataService;
+  private final @NonNull RegistrationAnswersService registrationAnswers;
 
   private final @NonNull de.caritas.cob.userservice.api.service.agencyinvitelink
           .TemporaryAccountLinkResolver
@@ -345,6 +347,20 @@ public class CreateUserFacade {
         NewRegistrationResponseDto registration =
             createNewSessionFacade.initializeNewSession(userDTO, user, consultingTypeSettings);
         sessionId = registration.getSessionId();
+      }
+
+      if (sessionId != null && !guest) {
+        registrationAnswers.keep(
+            sessionId,
+            user.getUserId(),
+            userDTO.getProcessJourneyId(),
+            userDTO.getProcessAnswers(),
+            new RegistrationAnswersService.PlatformAnswers(
+                userDTO.getAge(),
+                userDTO.getUserGender(),
+                userDTO.getMainTopicId(),
+                userDTO.getTopicIds(),
+                Boolean.TRUE.equals(userDTO.getPostcodeFromCentre())));
       }
 
       // The registration event contract requires a session id; a group join opens none. A guest

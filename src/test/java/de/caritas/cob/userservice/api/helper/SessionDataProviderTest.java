@@ -180,6 +180,20 @@ class SessionDataProviderTest {
     assertEquals("immutable-login", signup.getUsername());
   }
 
+  @Test
+  void anAgeInYearsFromARegistrationProcessIsNoAgeCode() throws Exception {
+    var signup =
+        new com.fasterxml.jackson.databind.ObjectMapper()
+            .readValue(
+                """
+        {"username":"years","age":"52","ageInYears":true}
+        """,
+                de.caritas.cob.userservice.api.adapters.web.dto.UserDTO.class);
+
+    assertNull(SessionDataProvider.fromUserDTO(signup).getAge());
+    assertEquals(52, signup.getUserAge());
+  }
+
   @BeforeEach
   void setup() {
     consultingTypeManager = Mockito.mock(ConsultingTypeManager.class);

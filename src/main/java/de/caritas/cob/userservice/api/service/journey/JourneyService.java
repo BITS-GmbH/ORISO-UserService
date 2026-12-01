@@ -92,6 +92,21 @@ public class JourneyService {
     if (!sharedTopics.isEmpty()) {
       throw new IllegalArgumentException("topics registered by another journey: " + sharedTopics);
     }
+    var registers = !JourneyRules.registrationTopics(journey).isEmpty();
+    if (registers && JourneyRules.asksTopicLater(journey) && !takenTopics.isEmpty()) {
+      throw new IllegalArgumentException(
+          "a process asking for the topic later must run every registration; others hold "
+              + takenTopics);
+    }
+    if (registers
+        && others.stream()
+            .anyMatch(
+                other ->
+                    JourneyRules.asksTopicLater(other)
+                        && !JourneyRules.registrationTopics(other).isEmpty())) {
+      throw new IllegalArgumentException(
+          "another process asks for the topic later and runs every registration");
+    }
     var shared = new HashSet<>(JourneyRules.stepIds(journey));
     shared.retainAll(takenStepIds);
     if (!shared.isEmpty()) {
