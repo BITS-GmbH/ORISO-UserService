@@ -201,7 +201,7 @@ public class UserDTO implements UserRegistrationDTO {
 
   /**
    * The postcode is the chosen centre's, sent because the registration asked none (ADR-039 decision
-   * 15); it is not where the person lives.
+   * 16); it is not where the person lives.
    */
   @ApiModelProperty(hidden = true)
   @JsonProperty("postcodeFromCentre")
