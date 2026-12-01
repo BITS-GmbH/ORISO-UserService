@@ -55,10 +55,15 @@ public class RegistrationAnswersService {
 
   /**
    * What the platform blocks of a process asked (age, gender, the problems ticked), taken from the
-   * registration as the session stores it.
+   * registration as the session stores it. {@code postcodeFromCentre} says the session's postcode
+   * is the chosen centre's, not one the person gave, so statistics can leave it out.
    */
   public record PlatformAnswers(
-      String age, String gender, Long mainTopicId, Collection<Long> topicIds) {}
+      String age,
+      String gender,
+      Long mainTopicId,
+      Collection<Long> topicIds,
+      boolean postcodeFromCentre) {}
 
   record Resolved(String age, String gender, List<Map<String, String>> topics) {
 
@@ -104,9 +109,16 @@ public class RegistrationAnswersService {
                             platform == null ? null : platform.mainTopicId(),
                             platform == null ? null : platform.topicIds(),
                             given));
-                return frozen(journey, given, resolved(platform), hidden);
+                var body = frozen(journey, given, resolved(platform), hidden);
+                if (platform != null && platform.postcodeFromCentre()) {
+                  body.put("postcodeFromCentre", true);
+                }
+                return body;
               })
-          .filter(body -> !((List<?>) body.get("answers")).isEmpty())
+          .filter(
+              body ->
+                  !((List<?>) body.get("answers")).isEmpty()
+                      || body.containsKey("postcodeFromCentre"))
           .ifPresent(
               body ->
                   answers.save(

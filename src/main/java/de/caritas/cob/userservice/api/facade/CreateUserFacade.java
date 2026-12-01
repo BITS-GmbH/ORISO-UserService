@@ -359,7 +359,8 @@ public class CreateUserFacade {
                 userDTO.getAge(),
                 userDTO.getUserGender(),
                 userDTO.getMainTopicId(),
-                userDTO.getTopicIds()));
+                userDTO.getTopicIds(),
+                Boolean.TRUE.equals(userDTO.getPostcodeFromCentre())));
       }
 
       // The registration event contract requires a session id; a group join opens none. A guest

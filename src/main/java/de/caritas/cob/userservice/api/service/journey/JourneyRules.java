@@ -81,6 +81,29 @@ public final class JourneyRules {
       require(slug == null || slug instanceof String s && isSlug(s), "link slug invalid");
       require(link.get("name") == null || link.get("name") instanceof String, "link name invalid");
     }
+    checkCentreBeforeConsent(
+        steps(phases.get("departure"), "departure"),
+        registration,
+        list(routes.get("links"), "routes.links"));
+  }
+
+  /**
+   * Topic and centre are known before the consent (ADR-014 decision 5): a check-in that anyone can
+   * reach without a preselected centre holds a block that finds or lists one.
+   */
+  private static void checkCentreBeforeConsent(
+      List<Object> steps, List<Object> registration, List<Object> links) {
+    if (steps.isEmpty()) {
+      return;
+    }
+    var findsCentre = indexOfCore(steps, "agency") >= 0 || indexOfCore(steps, "agencyList") >= 0;
+    var everyEntryFixesCentre =
+        registration.isEmpty()
+            && links.stream()
+                .allMatch(link -> link instanceof Map<?, ?> map && map.get("agencyId") != null);
+    require(
+        findsCentre || everyEntryFixesCentre,
+        "the registration needs a block that finds the Beratungsstelle");
   }
 
   /** Checks the layer of a Träger or Beratungsstelle: only on-board and arrival steps. */
