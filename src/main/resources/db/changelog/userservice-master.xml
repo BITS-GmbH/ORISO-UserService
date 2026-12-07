@@ -337,4 +337,5 @@
   <include file="db/changelog/changeset/20261201_consultant_absent_since_2500/changeSet.xml"/>
   <include file="db/changelog/changeset/20261202_consultant_appointment_delegation_2712/changeSet.xml"/>
   <include file="db/changelog/changeset/20261202_registration_statistics_answer_1789/changeSet.xml"/>
+  <include file="db/changelog/changeset/20261202_session_appointment_interaction_announced_1837/changeSet.xml"/>
 </databaseChangeLog>
