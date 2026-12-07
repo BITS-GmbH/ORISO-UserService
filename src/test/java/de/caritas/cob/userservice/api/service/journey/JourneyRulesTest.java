@@ -376,7 +376,7 @@ class JourneyRulesTest {
       var journey = mail("j1");
       phase(journey, "departure").removeIf(step -> core.equals(((Map<?, ?>) step).get("core")));
       assertThatThrownBy(() -> JourneyRules.checkJourney("j1", journey))
-          .hasMessageContaining("core step " + core);
+          .hasMessageContaining("must contain the step " + core);
     }
     var withoutCheckIn = mail("j1");
     phase(withoutCheckIn, "departure").clear();
