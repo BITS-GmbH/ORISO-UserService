@@ -168,6 +168,43 @@ class AddonAudienceServiceIT {
   }
 
   @Test
+  void filtersByWhenTheAccountWasLastUsed() {
+    asker("aud-gone");
+    asker("aud-that-day");
+    asker("aud-unknown");
+    consultant("aud-con-gone", ConsultantStatus.CREATED, utc(DAY));
+    used("aud-gone", DAY.minusSeconds(1));
+    used("aud-that-day", DAY);
+    used("aud-con-gone", DAY.minusSeconds(1));
+
+    assertThat(find("asker", q -> q.lastUsedUntil = DAY).userIds()).containsExactly("aud-gone");
+    assertThat(
+            find(
+                    "asker",
+                    q -> {
+                      q.lastUsedFrom = DAY;
+                      q.lastUsedUntil = NEXT_DAY;
+                    })
+                .userIds())
+        .containsExactly("aud-that-day");
+    assertThat(find("consultant", q -> q.lastUsedUntil = DAY).userIds())
+        .containsExactly("aud-con-gone");
+    assertThat(find("consultant", q -> q.lastUsedFrom = DAY).userIds()).isEmpty();
+  }
+
+  private void used(String id, Instant at) {
+    entityManager
+        .createNativeQuery(
+            "INSERT INTO account_inactivity"
+                + "(identity_id,tenant_id,assigned_months,revision,last_activity,due_at,status)"
+                + " VALUES(:id,:tenant,24,0,:at,:at,'ACTIVE')")
+        .setParameter("id", id)
+        .setParameter("tenant", TENANT)
+        .setParameter("at", utc(at))
+        .executeUpdate();
+  }
+
+  @Test
   void filtersByRegistrationData() {
     registered("aud-anna", 18, "FEMALE", "SELF_COUNSELLING", "80331");
     registered("aud-bert", 27, "male", "RELATIVE_COUNSELLING", "81000");
@@ -494,7 +531,7 @@ class AddonAudienceServiceIT {
                 service.find(
                     new AddonAudienceQuery(
                         0L, "asker", null, null, null, null, null, null, null, null, null, null,
-                        null, null, null)))
+                        null, null, null, null, null)))
         .isInstanceOf(BadRequestException.class);
   }
 
@@ -513,6 +550,8 @@ class AddonAudienceServiceIT {
             q.agencyIds,
             q.registeredFrom,
             q.registeredUntil,
+            q.lastUsedFrom,
+            q.lastUsedUntil,
             q.enquiryFrom,
             q.enquiryUntil,
             q.accepted,
@@ -529,6 +568,8 @@ class AddonAudienceServiceIT {
     private List<Long> agencyIds;
     private Instant registeredFrom;
     private Instant registeredUntil;
+    private Instant lastUsedFrom;
+    private Instant lastUsedUntil;
     private Instant enquiryFrom;
     private Instant enquiryUntil;
     private Boolean accepted;
