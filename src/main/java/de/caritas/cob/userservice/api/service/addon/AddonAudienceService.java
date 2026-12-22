@@ -3,10 +3,12 @@ package de.caritas.cob.userservice.api.service.addon;
 import de.caritas.cob.userservice.api.adapters.web.dto.AddonAudienceDTO;
 import de.caritas.cob.userservice.api.exception.httpresponses.BadRequestException;
 import de.caritas.cob.userservice.api.model.ConsultantStatus;
+import de.caritas.cob.userservice.api.model.ConversationType;
 import de.caritas.cob.userservice.api.model.Session.RegistrationType;
 import de.caritas.cob.userservice.api.model.Session.SessionStatus;
+import de.caritas.cob.userservice.api.model.SessionAppointment;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Range;
 import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Registration;
-import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import de.caritas.cob.userservice.api.workflow.delete.model.DeletionLifecycleState;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -16,7 +18,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import lombok.NonNull;
@@ -40,15 +41,35 @@ public class AddonAudienceService {
   /** Sessions without a tenant belong to tenant 1, as for the rest of the add-on context. */
   private static final Long LEGACY_TENANT = 1L;
 
+  private static final List<SessionStatus> ACTIVE_CASE = List.of(SessionStatus.IN_PROGRESS);
+
+  private static final List<SessionStatus> CLOSED_CASE =
+      List.of(SessionStatus.DONE, SessionStatus.IN_ARCHIVE);
+
   private static final List<SessionStatus> ACCEPTED =
       List.of(SessionStatus.IN_PROGRESS, SessionStatus.DONE, SessionStatus.IN_ARCHIVE);
+
+  /** A conversation that counts: not deleted and not an anonymous live chat. */
+  private static final String REAL_SESSION =
+      " AND s.registrationType <> :anonymous AND s.deleteDate IS NULL";
 
   /** What a session without a postcode holds. */
   private static final String DUMMY_POSTCODE = "00000";
 
+  private static final String ASKER_IN_GROUP_CHAT =
+      "EXISTS (SELECT m.id FROM UserChat m WHERE m.user = u AND m.chat.appointmentRoom = FALSE)";
+
+  /** Group chats among counsellors only are no counselling; old rows of them have no type. */
+  private static final String CONSULTANT_IN_GROUP_CHAT =
+      "EXISTS (SELECT c.id FROM Chat c WHERE c.appointmentRoom = FALSE"
+          + " AND (c.conversationType <> :internalGroup"
+          + " OR (c.conversationType IS NULL AND c.repetitive = TRUE))"
+          + " AND (c.chatOwner = u OR EXISTS (SELECT p.id FROM GroupChatParticipant p"
+          + " WHERE p.seriesId = c.id AND p.consultantId = u.id)))";
+
   private static final Pattern POSTCODE = Pattern.compile("\\d{1,5}");
 
-  private final @NonNull TopicService topicService;
+  private final @NonNull AddonAgencyFinder agencyFinder;
 
   @Value("${identity.email-dummy-suffix:}")
   private String emailDummySuffix;
@@ -98,15 +119,27 @@ public class AddonAudienceService {
     if (query.email() != null) {
       email(from, parameters, query.email());
     }
-    if (concernsSession(query)) {
-      from.append(" AND EXISTS (SELECT s.id FROM Session s WHERE s.user = u")
-          .append(" AND s.registrationType <> :anonymous AND s.deleteDate IS NULL");
-      parameters.put("anonymous", RegistrationType.ANONYMOUS);
+    if (query.usage() != null && query.usage().hasCases()) {
+      throw new BadRequestException("activeCases and closedCases apply to consultants only");
+    }
+    if (query.enquiry() != null) {
+      from.append(query.enquiry() ? " AND EXISTS" : " AND NOT EXISTS")
+          .append(" (SELECT s.id FROM Session s WHERE s.user = u")
+          .append(" AND s.enquiryMessageDate IS NOT NULL")
+          .append(REAL_SESSION);
       tenant(from, "s", query);
-      if (hasAgencies(query)) {
-        from.append(" AND s.agencyId IN :agencyIds");
-        parameters.put("agencyIds", query.agencyIds());
-      }
+      from.append(")");
+    }
+    usage(from, parameters, query, "s.user = u");
+    if (concernsSession(query)) {
+      from.append(" AND EXISTS (SELECT s.id FROM Session s WHERE s.user = u").append(REAL_SESSION);
+      tenant(from, "s", query);
+      agencies(
+          from,
+          parameters,
+          query,
+          "s",
+          "SELECT DISTINCT s.agencyId FROM Session s WHERE s.agencyId IS NOT NULL");
       period(
           from,
           parameters,
@@ -125,28 +158,149 @@ public class AddonAudienceService {
       }
       from.append(")");
     }
-    return new Condition("u.userId", from.toString(), parameters);
+    return condition("u.userId", from, parameters);
   }
 
-  private static Condition consultants(AddonAudienceQuery query) {
+  private Condition consultants(AddonAudienceQuery query) {
     if (query.enquiryFrom() != null
         || query.enquiryUntil() != null
         || query.accepted() != null
+        || query.enquiry() != null
         || query.email() != null
         || hasRegistration(query)) {
-      throw new BadRequestException("only agencies and registration dates apply to consultants");
+      throw new BadRequestException(
+          "enquiry, accepted, email and registration data apply to askers only");
     }
     var parameters = new HashMap<String, Object>();
     var from =
         new StringBuilder("FROM Consultant u WHERE u.deleteDate IS NULL AND u.status = :created");
     parameters.put("created", ConsultantStatus.CREATED);
     account(from, parameters, query);
+    usage(from, parameters, query, "s.consultant = u");
     if (hasAgencies(query)) {
       from.append(" AND EXISTS (SELECT a.id FROM ConsultantAgency a WHERE a.consultant = u")
-          .append(" AND a.deleteDate IS NULL AND a.agencyId IN :agencyIds)");
-      parameters.put("agencyIds", query.agencyIds());
+          .append(" AND a.deleteDate IS NULL");
+      agencies(
+          from,
+          parameters,
+          query,
+          "a",
+          "SELECT DISTINCT a.agencyId FROM ConsultantAgency a WHERE a.deleteDate IS NULL");
+      from.append(")");
     }
-    return new Condition("u.id", from.toString(), parameters);
+    return condition("u.id", from, parameters);
+  }
+
+  private static Condition condition(
+      String id, StringBuilder from, Map<String, Object> parameters) {
+    if (from.indexOf(REAL_SESSION) >= 0) {
+      parameters.put("anonymous", RegistrationType.ANONYMOUS);
+    }
+    return new Condition(id, from.toString(), parameters);
+  }
+
+  /** Restricts {@code alias} to the wanted agencies: by id, by what they are like, or both. */
+  private void agencies(
+      StringBuilder from,
+      Map<String, Object> parameters,
+      AddonAudienceQuery query,
+      String alias,
+      String allOfTenant) {
+    if (!hasAgencies(query)) {
+      return;
+    }
+    var ids = query.agencyIds();
+    if (query.agency() != null && !query.agency().isEmpty()) {
+      checkPostcodes(query.agency().postcodes());
+      if (ids == null || ids.isEmpty()) {
+        var candidates = new StringBuilder(allOfTenant);
+        tenant(candidates, allOfTenant.contains(" s ") ? "s" : "a.consultant", query);
+        ids =
+            entityManager
+                .createQuery(candidates.toString(), Long.class)
+                .setParameter("tenantId", query.tenantId())
+                .getResultList();
+      }
+      ids = agencyFinder.matching(query.tenantId(), ids, query.agency());
+    }
+    if (ids.isEmpty()) {
+      from.append(" AND 1 = 0");
+    } else {
+      from.append(" AND ").append(alias).append(".agencyId IN :agencyIds");
+      parameters.put("agencyIds", ids);
+    }
+  }
+
+  /** How the person uses the platform; {@code whose} ties a session to them. */
+  private static void usage(
+      StringBuilder from, Map<String, Object> parameters, AddonAudienceQuery query, String whose) {
+    var usage = query.usage();
+    if (usage == null || usage.isEmpty()) {
+      return;
+    }
+    var sessions = new StringBuilder(whose).append(REAL_SESSION);
+    tenant(sessions, "s", query);
+    if (!usage.appointments().isEmpty()) {
+      // Those counted for the statistics live on in the summary once they are deleted (ADR-042 §5).
+      range(
+          from,
+          parameters,
+          "(SELECT COUNT(a) FROM SessionAppointment a JOIN a.session s WHERE a.status = :scheduled"
+              + " AND a.statRecorded = FALSE AND "
+              + sessions
+              + ") + (SELECT COALESCE(SUM(m.appointmentCount), 0) FROM SessionAppointmentSummary m,"
+              + " Session s WHERE m.sessionId = s.id AND "
+              + sessions
+              + ")",
+          "appointments",
+          usage.appointments());
+      parameters.put("scheduled", SessionAppointment.Status.SCHEDULED);
+    }
+    cases(from, parameters, sessions, "activeCases", ACTIVE_CASE, usage.activeCases());
+    cases(from, parameters, sessions, "closedCases", CLOSED_CASE, usage.closedCases());
+    if (usage.groupChat() != null) {
+      from.append(usage.groupChat() ? " AND " : " AND NOT ")
+          .append(whose.contains("consultant") ? CONSULTANT_IN_GROUP_CHAT : ASKER_IN_GROUP_CHAT);
+      if (whose.contains("consultant")) {
+        parameters.put("internalGroup", ConversationType.INTERNAL_GROUP);
+      }
+    }
+  }
+
+  private static void cases(
+      StringBuilder from,
+      Map<String, Object> parameters,
+      CharSequence sessions,
+      String name,
+      List<SessionStatus> statuses,
+      Range range) {
+    if (!range.isEmpty()) {
+      range(
+          from,
+          parameters,
+          "(SELECT COUNT(s) FROM Session s WHERE s.status IN :" + name + " AND " + sessions + ")",
+          name,
+          range);
+      parameters.put(name, statuses);
+    }
+  }
+
+  private static void range(
+      StringBuilder from, Map<String, Object> parameters, String number, String name, Range range) {
+    if (range.min() != null) {
+      from.append(" AND ").append(number).append(" >= :").append(name).append("Min");
+      parameters.put(name + "Min", range.min().longValue());
+    }
+    if (range.max() != null) {
+      from.append(" AND ").append(number).append(" <= :").append(name).append("Max");
+      parameters.put(name + "Max", range.max().longValue());
+    }
+  }
+
+  private static void checkPostcodes(List<String> prefixes) {
+    if (prefixes != null && !prefixes.stream().allMatch(p -> POSTCODE.matcher(p).matches())) {
+      throw new BadRequestException("a postcode must be one to five digits");
+    }
   }
 
   private void registration(
@@ -162,14 +316,7 @@ public class AddonAudienceService {
     oneOf(from, parameters, "s.userGender", "genders", wanted.genders());
     oneOf(from, parameters, "s.counsellingRelation", "relations", wanted.relations());
     if (!Registration.isEmpty(wanted.topics())) {
-      // Without the names the query fails: an answer for all topics would be too wide.
-      var names = lowerCase(wanted.topics());
-      var topicIds =
-          topicService.getTopicNamesForTenant(tenantId).entrySet().stream()
-              .filter(topic -> topic.getValue() != null && topic.getValue().getName() != null)
-              .filter(topic -> names.contains(lowerCase(topic.getValue().getName())))
-              .map(Map.Entry::getKey)
-              .toList();
+      var topicIds = agencyFinder.topicIds(tenantId, wanted.topics());
       if (topicIds.isEmpty()) {
         from.append(" AND 1 = 0");
       } else {
@@ -178,13 +325,11 @@ public class AddonAudienceService {
       }
     }
     if (!Registration.isEmpty(wanted.postcodes())) {
+      checkPostcodes(wanted.postcodes());
       from.append(" AND s.postcode <> :dummyPostcode AND (");
       parameters.put("dummyPostcode", DUMMY_POSTCODE);
       for (int i = 0; i < wanted.postcodes().size(); i++) {
         var prefix = wanted.postcodes().get(i);
-        if (!POSTCODE.matcher(prefix).matches()) {
-          throw new BadRequestException("postcode must be one to five digits");
-        }
         from.append(i == 0 ? "" : " OR ").append("s.postcode LIKE :postcode").append(i);
         parameters.put("postcode" + i, prefix + "%");
       }
@@ -200,26 +345,20 @@ public class AddonAudienceService {
       List<String> values) {
     if (!Registration.isEmpty(values)) {
       from.append(" AND LOWER(").append(field).append(") IN :").append(name);
-      parameters.put(name, lowerCase(values));
+      parameters.put(name, AddonAgencyFinder.lowerCase(values));
     }
   }
 
   /** Accounts without an address hold none or a made-up one with the dummy suffix. */
   private void email(StringBuilder from, Map<String, Object> parameters, boolean given) {
-    from.append(given ? " AND " : " AND NOT ").append("(TRIM(u.email) <> ''");
+    from.append(given ? " AND " : " AND NOT ").append("(TRIM(COALESCE(u.email, '')) <> ''");
     if (emailDummySuffix != null && !emailDummySuffix.isBlank()) {
       from.append(" AND LOWER(TRIM(u.email)) NOT LIKE :dummyEmail ESCAPE '!'");
-      parameters.put("dummyEmail", "%" + lowerCase(emailDummySuffix).replaceAll("([!%_])", "!$1"));
+      parameters.put(
+          "dummyEmail",
+          "%" + AddonAgencyFinder.lowerCase(emailDummySuffix).replaceAll("([!%_])", "!$1"));
     }
     from.append(")");
-  }
-
-  private static String lowerCase(String value) {
-    return value.strip().toLowerCase(Locale.ROOT);
-  }
-
-  private static List<String> lowerCase(List<String> values) {
-    return values.stream().map(AddonAudienceService::lowerCase).toList();
   }
 
   /** What holds for every account: its tenant, that it is in use, and when it was registered. */
@@ -268,7 +407,8 @@ public class AddonAudienceService {
   }
 
   private static boolean hasAgencies(AddonAudienceQuery query) {
-    return query.agencyIds() != null && !query.agencyIds().isEmpty();
+    return (query.agencyIds() != null && !query.agencyIds().isEmpty())
+        || (query.agency() != null && !query.agency().isEmpty());
   }
 
   private static boolean concernsSession(AddonAudienceQuery query) {

@@ -174,6 +174,7 @@ class AddonContextControllerAuthorizationIT {
                 from,
                 null,
                 true,
+                null,
                 new AddonAudienceQuery.Registration(
                     18,
                     27,
@@ -182,6 +183,12 @@ class AddonContextControllerAuthorizationIT {
                     List.of("Alkohol, Cannabis & Co"),
                     List.of("8")),
                 true,
+                new AddonAudienceQuery.Usage(
+                    new AddonAudienceQuery.Range(1, null),
+                    new AddonAudienceQuery.Range(null, null),
+                    new AddonAudienceQuery.Range(null, null),
+                    false),
+                new AddonAudienceQuery.AgencyFilter(List.of("Glücksspiel"), null, null),
                 null,
                 2)))
         .thenReturn(new AddonAudienceDTO(3, List.of(ASKER_ID, CONSULTANT_ID), CONSULTANT_ID));
@@ -197,6 +204,9 @@ class AddonContextControllerAuthorizationIT {
                 .param("topic", "Alkohol, Cannabis & Co")
                 .param("postcode", "8")
                 .param("email", "true")
+                .param("appointmentsMin", "1")
+                .param("groupChat", "false")
+                .param("agencyTopic", "Glücksspiel")
                 .param("limit", "2")
                 .with(token(TECHNICAL_DEFAULT, "technical")))
         .andExpect(status().isOk())
