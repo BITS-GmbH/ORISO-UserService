@@ -7,8 +7,6 @@
 {{actionUrl}}
 
 ----------------------------------------------------------------
-Your messages are encrypted end-to-end. Nobody but you and your counselling service can read them – not even us.
-
 {{orgName}}
 {{orgAddress}}
 {{contactLine}}
