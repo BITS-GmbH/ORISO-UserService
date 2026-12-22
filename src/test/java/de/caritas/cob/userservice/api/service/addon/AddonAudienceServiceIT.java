@@ -29,7 +29,6 @@ import de.caritas.cob.userservice.api.model.Session;
 import de.caritas.cob.userservice.api.model.Session.RegistrationType;
 import de.caritas.cob.userservice.api.model.Session.SessionStatus;
 import de.caritas.cob.userservice.api.model.SessionAppointment;
-import de.caritas.cob.userservice.api.model.SessionAppointmentSummary;
 import de.caritas.cob.userservice.api.model.User;
 import de.caritas.cob.userservice.api.model.UserChat;
 import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.AgencyFilter;
@@ -278,18 +277,17 @@ class AddonAudienceServiceIT {
   }
 
   @Test
-  void countsAppointmentsOfAPersonIncludingDeletedOnes() {
+  void countsAppointmentsOfAPerson() {
     var counsellor = consultant("aud-c-app", ConsultantStatus.CREATED, utc(DAY));
     asker("aud-app-0");
     var one = session(asker("aud-app-1"), s -> s.setConsultant(counsellor));
-    appointment(one, SessionAppointment.Status.SCHEDULED, false);
-    appointment(one, SessionAppointment.Status.CANCELLED, false);
+    appointment(one, SessionAppointment.Status.SCHEDULED);
+    appointment(one, SessionAppointment.Status.CANCELLED);
     var three = asker("aud-app-3");
     var first = session(three, s -> {});
-    // Counted for the statistics, so it is part of the summary; the other one is deleted already.
-    appointment(first, SessionAppointment.Status.SCHEDULED, true);
-    summary(first, 2);
-    appointment(session(three, s -> {}), SessionAppointment.Status.SCHEDULED, false);
+    appointment(first, SessionAppointment.Status.SCHEDULED);
+    appointment(first, SessionAppointment.Status.SCHEDULED);
+    appointment(session(three, s -> {}), SessionAppointment.Status.SCHEDULED);
 
     assertThat(find("asker", q -> q.appointments = new Range(1, null)).userIds())
         .containsExactly("aud-app-1", "aud-app-3");
@@ -418,22 +416,14 @@ class AddonAudienceServiceIT {
         });
   }
 
-  private void appointment(Session session, SessionAppointment.Status status, boolean recorded) {
+  private void appointment(Session session, SessionAppointment.Status status) {
     var appointment = new SessionAppointment();
     appointment.setSession(session);
     appointment.setStartTime(DAY);
     appointment.setEndTime(DAY.plusSeconds(3600));
     appointment.setKind(SessionAppointment.Kind.VIDEO);
     appointment.setStatus(status);
-    appointment.setStatRecorded(recorded);
     entityManager.persist(appointment);
-  }
-
-  private void summary(Session session, int count) {
-    var summary = new SessionAppointmentSummary();
-    summary.setSessionId(session.getId());
-    summary.setAppointmentCount(count);
-    entityManager.persist(summary);
   }
 
   private Chat chat(Consultant owner, ConversationType type, boolean appointmentRoom) {

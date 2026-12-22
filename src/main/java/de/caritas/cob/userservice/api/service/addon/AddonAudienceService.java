@@ -241,15 +241,12 @@ public class AddonAudienceService {
     var sessions = new StringBuilder(whose).append(REAL_SESSION);
     tenant(sessions, "s", query);
     if (!usage.appointments().isEmpty()) {
-      // Those counted for the statistics live on in the summary once they are deleted (ADR-042 §5).
+      // This version keeps no summary of deleted appointments (ADR-042 §5 is not in it yet).
       range(
           from,
           parameters,
           "(SELECT COUNT(a) FROM SessionAppointment a JOIN a.session s WHERE a.status = :scheduled"
-              + " AND a.statRecorded = FALSE AND "
-              + sessions
-              + ") + (SELECT COALESCE(SUM(m.appointmentCount), 0) FROM SessionAppointmentSummary m,"
-              + " Session s WHERE m.sessionId = s.id AND "
+              + " AND "
               + sessions
               + ")",
           "appointments",
