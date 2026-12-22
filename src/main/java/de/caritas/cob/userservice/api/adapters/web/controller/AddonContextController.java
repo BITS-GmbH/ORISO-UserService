@@ -5,6 +5,7 @@ import de.caritas.cob.userservice.api.adapters.web.dto.AddonClientProfileDTO;
 import de.caritas.cob.userservice.api.adapters.web.dto.AddonContextDTO;
 import de.caritas.cob.userservice.api.adapters.web.dto.AddonRegistrationDTO;
 import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Registration;
 import de.caritas.cob.userservice.api.service.addon.AddonAudienceService;
 import de.caritas.cob.userservice.api.service.addon.AddonClientProfileService;
 import de.caritas.cob.userservice.api.service.addon.AddonContextService;
@@ -13,6 +14,7 @@ import java.util.List;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -60,8 +62,13 @@ public class AddonContextController {
       @RequestParam(required = false) Instant enquiryFrom,
       @RequestParam(required = false) Instant enquiryUntil,
       @RequestParam(required = false) Boolean accepted,
+      @RequestParam(required = false) Integer ageFrom,
+      @RequestParam(required = false) Integer ageTo,
+      @RequestParam(required = false) Boolean email,
       @RequestParam(required = false) String after,
-      @RequestParam(required = false) Integer limit) {
+      @RequestParam(required = false) Integer limit,
+      // As they come: a List parameter would split a topic name at its commas.
+      @RequestParam MultiValueMap<String, String> all) {
     return ResponseEntity.ok(
         addonAudienceService.find(
             new AddonAudienceQuery(
@@ -73,6 +80,14 @@ public class AddonContextController {
                 enquiryFrom,
                 enquiryUntil,
                 accepted,
+                new Registration(
+                    ageFrom,
+                    ageTo,
+                    all.get("gender"),
+                    all.get("relation"),
+                    all.get("topic"),
+                    all.get("postcode")),
+                email,
                 after,
                 limit)));
   }

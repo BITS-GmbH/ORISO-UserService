@@ -2,6 +2,7 @@ package de.caritas.cob.userservice.api.service.addon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 import com.neovisionaries.i18n.LanguageCode;
 import de.caritas.cob.userservice.api.UserServiceApplication;
@@ -14,22 +15,28 @@ import de.caritas.cob.userservice.api.model.Session;
 import de.caritas.cob.userservice.api.model.Session.RegistrationType;
 import de.caritas.cob.userservice.api.model.Session.SessionStatus;
 import de.caritas.cob.userservice.api.model.User;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Registration;
+import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import de.caritas.cob.userservice.api.tenant.TenantContext;
 import de.caritas.cob.userservice.api.workflow.delete.model.DeletionLifecycleState;
+import de.caritas.cob.userservice.topicservice.generated.web.model.TopicDTO;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase.Replace;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Against the database, with a tenant of its own so the seeded users do not count. */
@@ -46,6 +53,10 @@ class AddonAudienceServiceIT {
 
   @Autowired private AddonAudienceService service;
   @Autowired private EntityManager entityManager;
+  @MockitoBean private TopicService topicService;
+
+  @Value("${identity.email-dummy-suffix}")
+  private String emailDummySuffix;
 
   @BeforeEach
   void technicalCall() {
@@ -134,6 +145,81 @@ class AddonAudienceServiceIT {
   }
 
   @Test
+  void filtersByRegistrationData() {
+    registered("aud-anna", 18, "FEMALE", "SELF_COUNSELLING", "80331");
+    registered("aud-bert", 27, "male", "RELATIVE_COUNSELLING", "81000");
+    registered("aud-cleo", 28, "DIVERSE", "SELF_COUNSELLING", "10115");
+    registered("aud-none", null, null, null, "00000");
+
+    assertThat(find("asker", q -> q.registration(18, 27, null, null, null, null)).userIds())
+        .containsExactly("aud-anna", "aud-bert");
+    assertThat(
+            find(
+                    "asker",
+                    q -> q.registration(null, null, List.of("MALE", "diverse"), null, null, null))
+                .userIds())
+        .containsExactly("aud-bert", "aud-cleo");
+    assertThat(
+            find(
+                    "asker",
+                    q -> q.registration(19, null, null, List.of("SELF_COUNSELLING"), null, null))
+                .userIds())
+        .containsExactly("aud-cleo");
+    assertThat(
+            find("asker", q -> q.registration(null, null, null, null, null, List.of("8", "10115")))
+                .userIds())
+        .containsExactly("aud-anna", "aud-bert", "aud-cleo");
+    assertThat(
+            find("asker", q -> q.registration(null, null, null, null, null, List.of("0")))
+                .userIds())
+        .isEmpty();
+    assertThat(find("asker", q -> q.registration(null, null, null, null, List.of(), null)).total())
+        .isEqualTo(4);
+  }
+
+  @Test
+  void findsTopicsByNameAndNobodyForAnUnknownOne() {
+    session(asker("aud-alc"), s -> s.setMainTopicId(7L));
+    session(asker("aud-can"), s -> s.setMainTopicId(8L));
+    when(topicService.getTopicNamesForTenant(TENANT))
+        .thenReturn(
+            Map.of(
+                7L, new TopicDTO().id(7L).name("Alkohol, Tabak"),
+                8L, new TopicDTO().id(8L).name("Cannabis")));
+
+    assertThat(topic("alkohol, tabak").userIds()).containsExactly("aud-alc");
+    assertThat(topic("Unbekannt")).isEqualTo(new AddonAudienceDTO(0, List.of(), null));
+    when(topicService.getTopicNamesForTenant(TENANT)).thenThrow(new IllegalStateException("down"));
+    assertThatThrownBy(() -> topic("Cannabis")).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void tellsWhoGaveAnEmailAddress() {
+    asker("aud-given");
+    asker("aud-dummy", user -> user.setEmail("aud-dummy" + emailDummySuffix.toUpperCase()));
+    asker("aud-blank", user -> user.setEmail(" "));
+
+    assertThat(find("asker", q -> q.email(true)).userIds()).containsExactly("aud-given");
+    assertThat(find("asker", q -> q.email(false)).userIds())
+        .containsExactly("aud-blank", "aud-dummy");
+  }
+
+  private AddonAudienceDTO topic(String name) {
+    return find("asker", q -> q.registration(null, null, null, null, List.of(name), null));
+  }
+
+  private void registered(String id, Integer age, String gender, String relation, String postcode) {
+    session(
+        asker(id),
+        s -> {
+          s.setUserAge(age);
+          s.setUserGender(gender);
+          s.setCounsellingRelation(relation);
+          s.setPostcode(postcode);
+        });
+  }
+
+  @Test
   void pagesThroughAllAndCountsWithoutIds() {
     for (var id : List.of("aud-c", "aud-a", "aud-b")) {
       asker(id);
@@ -170,11 +256,14 @@ class AddonAudienceServiceIT {
     assertBadRequest(null, q -> {});
     assertBadRequest("consultant", q -> q.accepted(true));
     assertBadRequest("asker", q -> q.page(null, 1001));
+    assertBadRequest("consultant", q -> q.email(true));
+    assertBadRequest("consultant", q -> q.registration(18, null, null, null, null, null));
+    assertBadRequest("asker", q -> q.registration(null, null, null, null, null, List.of("8%")));
     assertThatThrownBy(
             () ->
                 service.find(
                     new AddonAudienceQuery(
-                        0L, "asker", null, null, null, null, null, null, null, null)))
+                        0L, "asker", null, null, null, null, null, null, null, null, null, null)))
         .isInstanceOf(BadRequestException.class);
   }
 
@@ -196,6 +285,8 @@ class AddonAudienceServiceIT {
             q.enquiryFrom,
             q.enquiryUntil,
             q.accepted,
+            q.registration,
+            q.email,
             q.after,
             q.limit));
   }
@@ -207,6 +298,8 @@ class AddonAudienceServiceIT {
     private Instant enquiryFrom;
     private Instant enquiryUntil;
     private Boolean accepted;
+    private Registration registration;
+    private Boolean email;
     private String after;
     private Integer limit;
 
@@ -229,6 +322,22 @@ class AddonAudienceServiceIT {
 
     Criteria accepted(boolean value) {
       accepted = value;
+      return this;
+    }
+
+    Criteria registration(
+        Integer ageFrom,
+        Integer ageTo,
+        List<String> genders,
+        List<String> relations,
+        List<String> topics,
+        List<String> postcodes) {
+      registration = new Registration(ageFrom, ageTo, genders, relations, topics, postcodes);
+      return this;
+    }
+
+    Criteria email(boolean given) {
+      email = given;
       return this;
     }
 
