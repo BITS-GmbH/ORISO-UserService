@@ -7,8 +7,6 @@
 {{actionUrl}}
 
 ----------------------------------------------------------------
-Vos messages sont chiffrés de bout en bout. Personne d’autre que vous et votre service de conseil ne peut les lire – nous non plus.
-
 {{orgName}}
 {{orgAddress}}
 {{contactLine}}

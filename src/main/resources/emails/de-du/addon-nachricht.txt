@@ -7,8 +7,6 @@
 {{actionUrl}}
 
 ----------------------------------------------------------------
-Deine Nachrichten sind Ende-zu-Ende verschlüsselt. Niemand außer dir und deiner Beratung kann sie lesen – auch wir nicht.
-
 {{orgName}}
 {{orgAddress}}
 {{contactLine}}
