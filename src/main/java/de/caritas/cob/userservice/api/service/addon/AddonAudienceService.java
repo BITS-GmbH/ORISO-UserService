@@ -49,9 +49,13 @@ public class AddonAudienceService {
   private static final List<SessionStatus> ACCEPTED =
       List.of(SessionStatus.IN_PROGRESS, SessionStatus.DONE, SessionStatus.IN_ARCHIVE);
 
-  /** A conversation that counts: not deleted and not an anonymous live chat. */
+  /**
+   * A conversation that counts: not deleted, not an anonymous live chat and not a group chat, whose
+   * session belongs to the Träger's technical {@code group-chat-system} user.
+   */
   private static final String REAL_SESSION =
-      " AND s.registrationType <> :anonymous AND s.deleteDate IS NULL";
+      " AND s.registrationType <> :anonymous AND s.deleteDate IS NULL"
+          + " AND s.user.userId NOT LIKE 'group-chat-system%'";
 
   /** What a session without a postcode holds. */
   private static final String DUMMY_POSTCODE = "00000";
@@ -114,7 +118,9 @@ public class AddonAudienceService {
   private Condition askers(AddonAudienceQuery query) {
     var parameters = new HashMap<String, Object>();
     var from =
-        new StringBuilder("FROM User u WHERE u.deleteDate IS NULL AND u.temporaryAccount = FALSE");
+        new StringBuilder(
+            "FROM User u WHERE u.deleteDate IS NULL AND u.temporaryAccount = FALSE"
+                + " AND u.userId NOT LIKE 'group-chat-system%'");
     account(from, parameters, query, "u.userId");
     if (query.email() != null) {
       email(from, parameters, query.email());
