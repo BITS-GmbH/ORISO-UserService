@@ -331,6 +331,22 @@ class AddonAudienceServiceIT {
   }
 
   @Test
+  void leavesOutTheTechnicalUserAndSessionsOfGroupChats() {
+    var counsellor = consultant("aud-c-group", ConsultantStatus.CREATED, utc(DAY));
+    var system = asker("group-chat-system-" + TENANT);
+    caseOf(counsellor, system, SessionStatus.IN_PROGRESS);
+    caseOf(counsellor, system, SessionStatus.DONE);
+    asker("aud-person");
+
+    assertThat(find("asker", q -> {}).userIds()).containsExactly("aud-person");
+    assertThat(find("asker", q -> q.accepted(true)).userIds()).isEmpty();
+    assertThat(find("consultant", q -> q.activeCases = new Range(1, null)).userIds()).isEmpty();
+    assertThat(find("consultant", q -> q.closedCases = new Range(1, null)).userIds()).isEmpty();
+    assertThat(find("consultant", q -> q.activeCases = new Range(null, 0)).userIds())
+        .containsExactly("aud-c-group");
+  }
+
+  @Test
   void tellsWhoIsInAGroupChat() {
     var owner = consultant("aud-c-owner", ConsultantStatus.CREATED, utc(DAY));
     var member = consultant("aud-c-member", ConsultantStatus.CREATED, utc(DAY));
