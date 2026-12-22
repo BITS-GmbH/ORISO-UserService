@@ -2,20 +2,41 @@ package de.caritas.cob.userservice.api.service.addon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.neovisionaries.i18n.LanguageCode;
+import de.caritas.cob.userservice.agencyadminserivce.generated.ApiClient;
+import de.caritas.cob.userservice.agencyadminserivce.generated.web.AdminAgencyControllerApi;
+import de.caritas.cob.userservice.agencyadminserivce.generated.web.model.AgencyAdminFullResponseDTO;
+import de.caritas.cob.userservice.agencyadminserivce.generated.web.model.AgencyAdminResponseDTO;
+import de.caritas.cob.userservice.agencyadminserivce.generated.web.model.AgencyAdminResponseDTO.CounsellingRelationsEnum;
 import de.caritas.cob.userservice.api.UserServiceApplication;
 import de.caritas.cob.userservice.api.adapters.web.dto.AddonAudienceDTO;
+import de.caritas.cob.userservice.api.adapters.web.dto.AgencyDTO;
+import de.caritas.cob.userservice.api.config.apiclient.AgencyAdminServiceApiControllerFactory;
 import de.caritas.cob.userservice.api.exception.httpresponses.BadRequestException;
+import de.caritas.cob.userservice.api.model.Chat;
 import de.caritas.cob.userservice.api.model.Consultant;
 import de.caritas.cob.userservice.api.model.ConsultantAgency;
 import de.caritas.cob.userservice.api.model.ConsultantStatus;
+import de.caritas.cob.userservice.api.model.ConversationType;
+import de.caritas.cob.userservice.api.model.GroupChatParticipant;
 import de.caritas.cob.userservice.api.model.Session;
 import de.caritas.cob.userservice.api.model.Session.RegistrationType;
 import de.caritas.cob.userservice.api.model.Session.SessionStatus;
+import de.caritas.cob.userservice.api.model.SessionAppointment;
+import de.caritas.cob.userservice.api.model.SessionAppointmentSummary;
 import de.caritas.cob.userservice.api.model.User;
+import de.caritas.cob.userservice.api.model.UserChat;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.AgencyFilter;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Range;
 import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Registration;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Usage;
+import de.caritas.cob.userservice.api.service.agency.AgencyService;
 import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import de.caritas.cob.userservice.api.tenant.TenantContext;
 import de.caritas.cob.userservice.api.workflow.delete.model.DeletionLifecycleState;
@@ -54,6 +75,8 @@ class AddonAudienceServiceIT {
   @Autowired private AddonAudienceService service;
   @Autowired private EntityManager entityManager;
   @MockitoBean private TopicService topicService;
+  @MockitoBean private AgencyService agencyService;
+  @MockitoBean private AgencyAdminServiceApiControllerFactory agencyAdminApi;
 
   @Value("${identity.email-dummy-suffix}")
   private String emailDummySuffix;
@@ -204,6 +227,210 @@ class AddonAudienceServiceIT {
         .containsExactly("aud-blank", "aud-dummy");
   }
 
+  @Test
+  void tellsWhoNeverSentAnEnquiry() {
+    asker("aud-registered");
+    session(asker("aud-draft"), s -> s.setEnquiryMessageDate(null));
+    var both = asker("aud-sent");
+    session(both, s -> s.setEnquiryMessageDate(null));
+    session(both, s -> s.setEnquiryMessageDate(utc(DAY)));
+
+    assertThat(find("asker", q -> q.enquiry = false).userIds())
+        .containsExactly("aud-draft", "aud-registered");
+    assertThat(find("asker", q -> q.enquiry = true).userIds()).containsExactly("aud-sent");
+  }
+
+  @Test
+  void countsAppointmentsOfAPersonIncludingDeletedOnes() {
+    var counsellor = consultant("aud-c-app", ConsultantStatus.CREATED, utc(DAY));
+    asker("aud-app-0");
+    var one = session(asker("aud-app-1"), s -> s.setConsultant(counsellor));
+    appointment(one, SessionAppointment.Status.SCHEDULED, false);
+    appointment(one, SessionAppointment.Status.CANCELLED, false);
+    var three = asker("aud-app-3");
+    var first = session(three, s -> {});
+    // Counted for the statistics, so it is part of the summary; the other one is deleted already.
+    appointment(first, SessionAppointment.Status.SCHEDULED, true);
+    summary(first, 2);
+    appointment(session(three, s -> {}), SessionAppointment.Status.SCHEDULED, false);
+
+    assertThat(find("asker", q -> q.appointments = new Range(1, null)).userIds())
+        .containsExactly("aud-app-1", "aud-app-3");
+    assertThat(find("asker", q -> q.appointments = new Range(3, 3)).userIds())
+        .containsExactly("aud-app-3");
+    assertThat(find("asker", q -> q.appointments = new Range(null, 0)).userIds())
+        .containsExactly("aud-app-0");
+    assertThat(find("consultant", q -> q.appointments = new Range(1, 1)).userIds())
+        .containsExactly("aud-c-app");
+  }
+
+  @Test
+  void countsActiveAndClosedCasesOfConsultants() {
+    consultant("aud-c-idle", ConsultantStatus.CREATED, utc(DAY));
+    var busy = consultant("aud-c-busy", ConsultantStatus.CREATED, utc(DAY));
+    var client = asker("aud-client");
+    caseOf(busy, client, SessionStatus.IN_PROGRESS);
+    caseOf(busy, client, SessionStatus.IN_PROGRESS);
+    caseOf(busy, client, SessionStatus.DONE);
+    session(
+        client,
+        s -> {
+          s.setConsultant(busy);
+          s.setStatus(SessionStatus.IN_PROGRESS);
+          s.setDeleteDate(LocalDateTime.now());
+        });
+
+    assertThat(find("consultant", q -> q.activeCases = new Range(2, 2)).userIds())
+        .containsExactly("aud-c-busy");
+    assertThat(find("consultant", q -> q.closedCases = new Range(1, null)).userIds())
+        .containsExactly("aud-c-busy");
+    assertThat(
+            find(
+                    "consultant",
+                    q -> {
+                      q.activeCases = new Range(null, 0);
+                      q.closedCases = new Range(null, 0);
+                    })
+                .userIds())
+        .containsExactly("aud-c-idle");
+  }
+
+  @Test
+  void tellsWhoIsInAGroupChat() {
+    var owner = consultant("aud-c-owner", ConsultantStatus.CREATED, utc(DAY));
+    var member = consultant("aud-c-member", ConsultantStatus.CREATED, utc(DAY));
+    var team = consultant("aud-c-team", ConsultantStatus.CREATED, utc(DAY));
+    var circle = chat(owner, ConversationType.SELF_HELP, false);
+    participant(circle, member);
+    chat(team, ConversationType.INTERNAL_GROUP, false);
+    var room = chat(team, ConversationType.SELF_HELP, true);
+    asker("aud-alone");
+    entityManager.persist(UserChat.builder().user(asker("aud-group")).chat(circle).build());
+    entityManager.persist(UserChat.builder().user(asker("aud-room")).chat(room).build());
+
+    assertThat(find("asker", q -> q.groupChat = true).userIds()).containsExactly("aud-group");
+    assertThat(find("asker", q -> q.groupChat = false).userIds())
+        .containsExactly("aud-alone", "aud-room");
+    assertThat(find("consultant", q -> q.groupChat = true).userIds())
+        .containsExactly("aud-c-member", "aud-c-owner");
+    assertThat(find("consultant", q -> q.groupChat = false).userIds())
+        .containsExactly("aud-c-team");
+  }
+
+  @Test
+  void findsPeopleByWhatTheirAgencyIsLike() {
+    agency(consultant("aud-c-3", ConsultantStatus.CREATED, utc(DAY)), 3L, null);
+    agency(consultant("aud-c-4", ConsultantStatus.CREATED, utc(DAY)), 4L, null);
+    session(asker("aud-at-3"), s -> s.setAgencyId(3L));
+    session(asker("aud-at-4"), s -> s.setAgencyId(4L));
+    when(topicService.getTopicNamesForTenant(TENANT))
+        .thenReturn(Map.of(7L, new TopicDTO().id(7L).name("Alkohol")));
+    var agencies =
+        List.of(
+            new AgencyDTO().id(3L).postcode("80331").topicIds(List.of(7L)),
+            new AgencyDTO().id(4L).postcode("10115").topicIds(List.of(8L)));
+    when(agencyService.getPublicAgenciesForTenant(eq(TENANT), anyList()))
+        .thenAnswer(
+            call ->
+                agencies.stream()
+                    .filter(a -> call.<List<Long>>getArgument(1).contains(a.getId()))
+                    .toList());
+    var api = mock(AdminAgencyControllerApi.class);
+    when(agencyAdminApi.createControllerApi()).thenReturn(api);
+    when(api.getApiClient()).thenReturn(mock(ApiClient.class));
+    when(api.getAgency(anyLong()))
+        .thenAnswer(
+            call ->
+                new AgencyAdminFullResponseDTO()
+                    .embedded(
+                        new AgencyAdminResponseDTO()
+                            .counsellingRelations(
+                                List.of(
+                                    call.getArgument(0).equals(3L)
+                                        ? CounsellingRelationsEnum.SELF_COUNSELLING
+                                        : CounsellingRelationsEnum.RELATIVE_COUNSELLING))));
+
+    assertThat(agency("consultant", List.of("alkohol"), null, null)).containsExactly("aud-c-3");
+    assertThat(agency("asker", null, null, List.of("1"))).containsExactly("aud-at-4");
+    assertThat(agency("consultant", null, List.of("RELATIVE_COUNSELLING"), null))
+        .containsExactly("aud-c-4");
+    assertThat(agency("asker", List.of("Alkohol"), List.of("RELATIVE_COUNSELLING"), null))
+        .isEmpty();
+    assertThat(
+            find(
+                    "consultant",
+                    q -> {
+                      q.agencies(List.of(4L));
+                      q.agency = new AgencyFilter(List.of("Alkohol"), null, null);
+                    })
+                .userIds())
+        .isEmpty();
+  }
+
+  private List<String> agency(
+      String role, List<String> topics, List<String> relations, List<String> postcodes) {
+    return find(role, q -> q.agency = new AgencyFilter(topics, relations, postcodes)).userIds();
+  }
+
+  private void caseOf(Consultant consultant, User client, SessionStatus status) {
+    session(
+        client,
+        s -> {
+          s.setConsultant(consultant);
+          s.setStatus(status);
+        });
+  }
+
+  private void appointment(Session session, SessionAppointment.Status status, boolean recorded) {
+    var appointment = new SessionAppointment();
+    appointment.setSession(session);
+    appointment.setStartTime(DAY);
+    appointment.setEndTime(DAY.plusSeconds(3600));
+    appointment.setKind(SessionAppointment.Kind.VIDEO);
+    appointment.setStatus(status);
+    appointment.setStatRecorded(recorded);
+    entityManager.persist(appointment);
+  }
+
+  private void summary(Session session, int count) {
+    var summary = new SessionAppointmentSummary();
+    summary.setSessionId(session.getId());
+    summary.setAppointmentCount(count);
+    entityManager.persist(summary);
+  }
+
+  private Chat chat(Consultant owner, ConversationType type, boolean appointmentRoom) {
+    var chat =
+        Chat.builder()
+            .topic("Audience")
+            .consultingTypeId(1)
+            .initialStartDate(utc(DAY))
+            .startDate(utc(DAY))
+            .duration(60)
+            .repetitive(true)
+            .chatInterval(Chat.ChatInterval.WEEKLY)
+            .repeatCount(1)
+            .timezone("UTC")
+            .chatModality(Chat.ChatModality.TEXT)
+            .conversationType(type)
+            .appointmentRoom(appointmentRoom)
+            .chatOwner(owner)
+            .createDate(utc(DAY))
+            .updateDate(utc(DAY))
+            .build();
+    entityManager.persist(chat);
+    return chat;
+  }
+
+  private void participant(Chat chat, Consultant consultant) {
+    var participant = new GroupChatParticipant();
+    // As the core writes it: chatId is the id of a session, seriesId the chat.
+    participant.setChatId(987654L);
+    participant.setSeriesId(chat.getId());
+    participant.setConsultantId(consultant.getId());
+    entityManager.persist(participant);
+  }
+
   private AddonAudienceDTO topic(String name) {
     return find("asker", q -> q.registration(null, null, null, null, List.of(name), null));
   }
@@ -257,13 +484,17 @@ class AddonAudienceServiceIT {
     assertBadRequest("consultant", q -> q.accepted(true));
     assertBadRequest("asker", q -> q.page(null, 1001));
     assertBadRequest("consultant", q -> q.email(true));
+    assertBadRequest("consultant", q -> q.enquiry = false);
+    assertBadRequest("asker", q -> q.activeCases = new Range(0, null));
+    assertBadRequest("asker", q -> q.agency = new AgencyFilter(null, null, List.of("x")));
     assertBadRequest("consultant", q -> q.registration(18, null, null, null, null, null));
     assertBadRequest("asker", q -> q.registration(null, null, null, null, null, List.of("8%")));
     assertThatThrownBy(
             () ->
                 service.find(
                     new AddonAudienceQuery(
-                        0L, "asker", null, null, null, null, null, null, null, null, null, null)))
+                        0L, "asker", null, null, null, null, null, null, null, null, null, null,
+                        null, null, null)))
         .isInstanceOf(BadRequestException.class);
   }
 
@@ -285,8 +516,11 @@ class AddonAudienceServiceIT {
             q.enquiryFrom,
             q.enquiryUntil,
             q.accepted,
+            q.enquiry,
             q.registration,
             q.email,
+            new Usage(q.appointments, q.activeCases, q.closedCases, q.groupChat),
+            q.agency,
             q.after,
             q.limit));
   }
@@ -300,6 +534,12 @@ class AddonAudienceServiceIT {
     private Boolean accepted;
     private Registration registration;
     private Boolean email;
+    private Boolean enquiry;
+    private Range appointments = new Range(null, null);
+    private Range activeCases = new Range(null, null);
+    private Range closedCases = new Range(null, null);
+    private Boolean groupChat;
+    private AgencyFilter agency;
     private String after;
     private Integer limit;
 
@@ -370,7 +610,7 @@ class AddonAudienceServiceIT {
     return user;
   }
 
-  private void session(User user, Consumer<Session> customizer) {
+  private Session session(User user, Consumer<Session> customizer) {
     var session = new Session(user, 1, "00000", 1L, SessionStatus.NEW, false);
     session.setRegistrationType(RegistrationType.REGISTERED);
     session.setLanguageCode(LanguageCode.de);
@@ -378,6 +618,7 @@ class AddonAudienceServiceIT {
     session.setTenantId(TENANT);
     customizer.accept(session);
     entityManager.persist(session);
+    return session;
   }
 
   private static void accepted(Session session, Long agencyId, Instant enquiry) {
