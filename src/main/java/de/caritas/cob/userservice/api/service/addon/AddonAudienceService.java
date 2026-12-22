@@ -115,7 +115,7 @@ public class AddonAudienceService {
     var parameters = new HashMap<String, Object>();
     var from =
         new StringBuilder("FROM User u WHERE u.deleteDate IS NULL AND u.temporaryAccount = FALSE");
-    account(from, parameters, query);
+    account(from, parameters, query, "u.userId");
     if (query.email() != null) {
       email(from, parameters, query.email());
     }
@@ -175,7 +175,7 @@ public class AddonAudienceService {
     var from =
         new StringBuilder("FROM Consultant u WHERE u.deleteDate IS NULL AND u.status = :created");
     parameters.put("created", ConsultantStatus.CREATED);
-    account(from, parameters, query);
+    account(from, parameters, query, "u.id");
     usage(from, parameters, query, "s.consultant = u");
     if (hasAgencies(query)) {
       from.append(" AND EXISTS (SELECT a.id FROM ConsultantAgency a WHERE a.consultant = u")
@@ -361,9 +361,12 @@ public class AddonAudienceService {
     from.append(")");
   }
 
-  /** What holds for every account: its tenant, that it is in use, and when it was registered. */
+  /**
+   * What holds for every account: its tenant, that it is in use, when it was registered and when it
+   * was last used.
+   */
   private static void account(
-      StringBuilder from, Map<String, Object> parameters, AddonAudienceQuery query) {
+      StringBuilder from, Map<String, Object> parameters, AddonAudienceQuery query, String id) {
     tenant(from, "u", query);
     parameters.put("tenantId", query.tenantId());
     from.append(" AND (u.deletionLifecycleState IS NULL OR u.deletionLifecycleState = :active)");
@@ -375,6 +378,19 @@ public class AddonAudienceService {
         "registered",
         query.registeredFrom(),
         query.registeredUntil());
+    if (query.lastUsedFrom() != null || query.lastUsedUntil() != null) {
+      from.append(
+              " AND EXISTS (SELECT l.identityId FROM AccountLastActivity l WHERE l.identityId = ")
+          .append(id);
+      period(
+          from,
+          parameters,
+          "l.lastActivity",
+          "lastUsed",
+          query.lastUsedFrom(),
+          query.lastUsedUntil());
+      from.append(")");
+    }
   }
 
   private static void tenant(StringBuilder from, String alias, AddonAudienceQuery query) {

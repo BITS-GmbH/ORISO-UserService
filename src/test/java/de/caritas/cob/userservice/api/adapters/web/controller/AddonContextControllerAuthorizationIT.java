@@ -200,6 +200,7 @@ class AddonContextControllerAuthorizationIT {
   @Test
   void technicalServiceTokenQueriesAnAudience() throws Exception {
     var from = Instant.parse("2026-11-17T00:00:00Z");
+    var usedUntil = Instant.parse("2026-12-01T00:00:00Z");
     when(addonAudienceService.find(
             new AddonAudienceQuery(
                 1L,
@@ -207,6 +208,8 @@ class AddonContextControllerAuthorizationIT {
                 List.of(3L, 4L),
                 null,
                 null,
+                null,
+                usedUntil,
                 from,
                 null,
                 true,
@@ -232,6 +235,7 @@ class AddonContextControllerAuthorizationIT {
     mvc.perform(
             audienceRequest()
                 .param("agencyId", "3", "4")
+                .param("lastUsedUntil", usedUntil.toString())
                 .param("enquiryFrom", from.toString())
                 .param("accepted", "true")
                 .param("ageFrom", "18")

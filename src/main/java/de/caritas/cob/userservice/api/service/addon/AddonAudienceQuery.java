@@ -24,6 +24,8 @@ public record AddonAudienceQuery(
     List<Long> agencyIds,
     Instant registeredFrom,
     Instant registeredUntil,
+    Instant lastUsedFrom,
+    Instant lastUsedUntil,
     Instant enquiryFrom,
     Instant enquiryUntil,
     Boolean accepted,
