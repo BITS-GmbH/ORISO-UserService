@@ -372,7 +372,8 @@ public class SecurityConfig {
                     HttpMethod.GET,
                     "/users/addon-context",
                     "/users/addon-context/client-profile",
-                    "/users/addon-context/registration")
+                    "/users/addon-context/registration",
+                    "/users/addon-context/audience")
                 .hasAuthority(TECHNICAL_DEFAULT)
                 .requestMatchers(
                     "/users/email",
