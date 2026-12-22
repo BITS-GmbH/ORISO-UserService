@@ -166,7 +166,24 @@ class AddonContextControllerAuthorizationIT {
     var from = Instant.parse("2026-11-17T00:00:00Z");
     when(addonAudienceService.find(
             new AddonAudienceQuery(
-                1L, "asker", List.of(3L, 4L), null, null, from, null, true, null, 2)))
+                1L,
+                "asker",
+                List.of(3L, 4L),
+                null,
+                null,
+                from,
+                null,
+                true,
+                new AddonAudienceQuery.Registration(
+                    18,
+                    27,
+                    List.of("FEMALE"),
+                    null,
+                    List.of("Alkohol, Cannabis & Co"),
+                    List.of("8")),
+                true,
+                null,
+                2)))
         .thenReturn(new AddonAudienceDTO(3, List.of(ASKER_ID, CONSULTANT_ID), CONSULTANT_ID));
 
     mvc.perform(
@@ -174,6 +191,12 @@ class AddonContextControllerAuthorizationIT {
                 .param("agencyId", "3", "4")
                 .param("enquiryFrom", from.toString())
                 .param("accepted", "true")
+                .param("ageFrom", "18")
+                .param("ageTo", "27")
+                .param("gender", "FEMALE")
+                .param("topic", "Alkohol, Cannabis & Co")
+                .param("postcode", "8")
+                .param("email", "true")
                 .param("limit", "2")
                 .with(token(TECHNICAL_DEFAULT, "technical")))
         .andExpect(status().isOk())

@@ -5,6 +5,8 @@ import de.caritas.cob.userservice.api.exception.httpresponses.BadRequestExceptio
 import de.caritas.cob.userservice.api.model.ConsultantStatus;
 import de.caritas.cob.userservice.api.model.Session.RegistrationType;
 import de.caritas.cob.userservice.api.model.Session.SessionStatus;
+import de.caritas.cob.userservice.api.service.addon.AddonAudienceQuery.Registration;
+import de.caritas.cob.userservice.api.service.consultingtype.TopicService;
 import de.caritas.cob.userservice.api.workflow.delete.model.DeletionLifecycleState;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -14,7 +16,12 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
  * only. Accounts that are deleted, being deleted or temporary (live chat) are never part of it.
  */
 @Service
+@RequiredArgsConstructor
 public class AddonAudienceService {
 
   static final int DEFAULT_LIMIT = 500;
@@ -34,6 +42,16 @@ public class AddonAudienceService {
 
   private static final List<SessionStatus> ACCEPTED =
       List.of(SessionStatus.IN_PROGRESS, SessionStatus.DONE, SessionStatus.IN_ARCHIVE);
+
+  /** What a session without a postcode holds. */
+  private static final String DUMMY_POSTCODE = "00000";
+
+  private static final Pattern POSTCODE = Pattern.compile("\\d{1,5}");
+
+  private final @NonNull TopicService topicService;
+
+  @Value("${identity.email-dummy-suffix:}")
+  private String emailDummySuffix;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -72,11 +90,14 @@ public class AddonAudienceService {
     return new AddonAudienceDTO(total, userIds, more ? userIds.get(limit - 1) : null);
   }
 
-  private static Condition askers(AddonAudienceQuery query) {
+  private Condition askers(AddonAudienceQuery query) {
     var parameters = new HashMap<String, Object>();
     var from =
         new StringBuilder("FROM User u WHERE u.deleteDate IS NULL AND u.temporaryAccount = FALSE");
     account(from, parameters, query);
+    if (query.email() != null) {
+      email(from, parameters, query.email());
+    }
     if (concernsSession(query)) {
       from.append(" AND EXISTS (SELECT s.id FROM Session s WHERE s.user = u")
           .append(" AND s.registrationType <> :anonymous AND s.deleteDate IS NULL");
@@ -99,14 +120,21 @@ public class AddonAudienceService {
             .append(" :accepted");
         parameters.put("accepted", ACCEPTED);
       }
+      if (query.registration() != null) {
+        registration(from, parameters, query.registration(), query.tenantId());
+      }
       from.append(")");
     }
     return new Condition("u.userId", from.toString(), parameters);
   }
 
   private static Condition consultants(AddonAudienceQuery query) {
-    if (query.enquiryFrom() != null || query.enquiryUntil() != null || query.accepted() != null) {
-      throw new BadRequestException("enquiry and accepted are criteria for advice seekers only");
+    if (query.enquiryFrom() != null
+        || query.enquiryUntil() != null
+        || query.accepted() != null
+        || query.email() != null
+        || hasRegistration(query)) {
+      throw new BadRequestException("only agencies and registration dates apply to consultants");
     }
     var parameters = new HashMap<String, Object>();
     var from =
@@ -119,6 +147,79 @@ public class AddonAudienceService {
       parameters.put("agencyIds", query.agencyIds());
     }
     return new Condition("u.id", from.toString(), parameters);
+  }
+
+  private void registration(
+      StringBuilder from, Map<String, Object> parameters, Registration wanted, Long tenantId) {
+    if (wanted.ageFrom() != null) {
+      from.append(" AND s.userAge >= :ageFrom");
+      parameters.put("ageFrom", wanted.ageFrom());
+    }
+    if (wanted.ageTo() != null) {
+      from.append(" AND s.userAge <= :ageTo");
+      parameters.put("ageTo", wanted.ageTo());
+    }
+    oneOf(from, parameters, "s.userGender", "genders", wanted.genders());
+    oneOf(from, parameters, "s.counsellingRelation", "relations", wanted.relations());
+    if (!Registration.isEmpty(wanted.topics())) {
+      // Without the names the query fails: an answer for all topics would be too wide.
+      var names = lowerCase(wanted.topics());
+      var topicIds =
+          topicService.getTopicNamesForTenant(tenantId).entrySet().stream()
+              .filter(topic -> topic.getValue() != null && topic.getValue().getName() != null)
+              .filter(topic -> names.contains(lowerCase(topic.getValue().getName())))
+              .map(Map.Entry::getKey)
+              .toList();
+      if (topicIds.isEmpty()) {
+        from.append(" AND 1 = 0");
+      } else {
+        from.append(" AND s.mainTopicId IN :topicIds");
+        parameters.put("topicIds", topicIds);
+      }
+    }
+    if (!Registration.isEmpty(wanted.postcodes())) {
+      from.append(" AND s.postcode <> :dummyPostcode AND (");
+      parameters.put("dummyPostcode", DUMMY_POSTCODE);
+      for (int i = 0; i < wanted.postcodes().size(); i++) {
+        var prefix = wanted.postcodes().get(i);
+        if (!POSTCODE.matcher(prefix).matches()) {
+          throw new BadRequestException("postcode must be one to five digits");
+        }
+        from.append(i == 0 ? "" : " OR ").append("s.postcode LIKE :postcode").append(i);
+        parameters.put("postcode" + i, prefix + "%");
+      }
+      from.append(")");
+    }
+  }
+
+  private static void oneOf(
+      StringBuilder from,
+      Map<String, Object> parameters,
+      String field,
+      String name,
+      List<String> values) {
+    if (!Registration.isEmpty(values)) {
+      from.append(" AND LOWER(").append(field).append(") IN :").append(name);
+      parameters.put(name, lowerCase(values));
+    }
+  }
+
+  /** Accounts without an address hold none or a made-up one with the dummy suffix. */
+  private void email(StringBuilder from, Map<String, Object> parameters, boolean given) {
+    from.append(given ? " AND " : " AND NOT ").append("(TRIM(u.email) <> ''");
+    if (emailDummySuffix != null && !emailDummySuffix.isBlank()) {
+      from.append(" AND LOWER(TRIM(u.email)) NOT LIKE :dummyEmail ESCAPE '!'");
+      parameters.put("dummyEmail", "%" + lowerCase(emailDummySuffix).replaceAll("([!%_])", "!$1"));
+    }
+    from.append(")");
+  }
+
+  private static String lowerCase(String value) {
+    return value.strip().toLowerCase(Locale.ROOT);
+  }
+
+  private static List<String> lowerCase(List<String> values) {
+    return values.stream().map(AddonAudienceService::lowerCase).toList();
   }
 
   /** What holds for every account: its tenant, that it is in use, and when it was registered. */
@@ -174,7 +275,12 @@ public class AddonAudienceService {
     return hasAgencies(query)
         || query.enquiryFrom() != null
         || query.enquiryUntil() != null
-        || query.accepted() != null;
+        || query.accepted() != null
+        || hasRegistration(query);
+  }
+
+  private static boolean hasRegistration(AddonAudienceQuery query) {
+    return query.registration() != null && !query.registration().isEmpty();
   }
 
   private <T> TypedQuery<T> bind(Condition condition, String jpql, Class<T> type) {
